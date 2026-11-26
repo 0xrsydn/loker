@@ -147,3 +147,25 @@ from the same database, every new board checked:
 Lever gains most: in one search Exa ranks Ashby pages first, so Lever's
 boards rarely made the 100. A second run of the split returned the same
 boards, and loker's version matched the prototype's (251 new, 235 live).
+
+### A job list's apply links
+
+Jobspresso (a curated remote job board, 2026-11-27) links every job to the
+employer's own page. Its 1,625 distinct apply links, as a file
+(`loker discover --from <file>`), named 363 boards: 359 live (182
+Greenhouse, 105 Ashby, 61 Lever, 9 SmartRecruiters, 2 Recruitee; about
+30,100 counted jobs), against CC-MAIN-2026-47 alone, 235 of them also found
+by the crawl. The 123 the crawl missed are small (about 1,040 counted jobs)
+apart from Lever: this crawl named only 63 Lever boards, none of the 61.
+
+208 links were Greenhouse jobs on the company's own site
+(`stripe.com/jobs/search?gh_jid=8399913`), over 45 sites. Slugs guessed from
+the host, each confirmed by asking Greenhouse for that job, found 37 sites'
+boards (187 links) in 57 requests; the 8 left use a slug unlike their domain
+(Toast on toasttab.com, Oscar on oscarhealth.com) or a third-party host. 27
+of the 29 boards they added were in the crawl already, so the guesses matter
+for a list, not next to a crawl.
+
+The aggregators loker reads give nothing here: their `applyUrl` is their
+own page (Himalayas, Jobicy, RemoteOK, We Work Remotely, Workable; 9 of
+1,839 listings name an ATS link anywhere in their data).

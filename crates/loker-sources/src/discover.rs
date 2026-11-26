@@ -4,7 +4,7 @@ use std::path::Path;
 use loker_core::api::{
     BoardTally, CONTRACT_VERSION, DiscoverParams, DiscoverReport, Error, Result, SearchTally,
 };
-use loker_core::board::{Ats, Board, BoardCheck, BoardStatus, Company};
+use loker_core::board::{Ats, Board, BoardCheck, BoardStatus, Company, GreenhouseJob};
 use loker_core::store::Store;
 use serde_json::Value;
 
@@ -20,8 +20,11 @@ pub const RECHECK_AFTER: chrono::TimeDelta = chrono::TimeDelta::days(7);
 pub struct Candidates {
     pub finder: String,
     pub boards: Vec<Board>,
+    pub greenhouse_jobs: Vec<GreenhouseJob>,
     pub unreadable: u32,
 }
+
+const JOBS_TRIED_PER_HOST: usize = 2;
 
 impl Candidates {
     pub fn collect(finder: String, found: impl IntoIterator<Item = Option<Board>>) -> Self {
@@ -38,17 +41,94 @@ impl Candidates {
         Candidates {
             finder,
             boards: by_key.into_values().collect(),
+            greenhouse_jobs: Vec::new(),
             unreadable,
         }
     }
+
+    async fn resolve_greenhouse_jobs(&mut self, client: &HttpClient) -> Vec<String> {
+        let mut by_host: BTreeMap<String, Vec<GreenhouseJob>> = BTreeMap::new();
+        for job in std::mem::take(&mut self.greenhouse_jobs) {
+            by_host.entry(job.host.clone()).or_default().push(job);
+        }
+        let hosts: Vec<Vec<GreenhouseJob>> = by_host.into_values().collect();
+        let mut lookups = Paced::start(
+            hosts.clone(),
+            |_| Source::Greenhouse(String::new()).host(),
+            |jobs| {
+                let client = client.clone();
+                async move { greenhouse_board_of(&client, &jobs).await }
+            },
+        );
+        let mut found = Vec::new();
+        let mut errors = Vec::new();
+        while let Some((i, done)) = lookups.next().await {
+            let jobs = &hosts[i];
+            match done {
+                Ok(Ok(Some(board))) => found.push(board),
+                Ok(Ok(None)) => self.unreadable += jobs.len() as u32,
+                Ok(Err(e)) => {
+                    self.unreadable += jobs.len() as u32;
+                    errors.push(format!("{}: {e}", jobs[0].host));
+                }
+                Err(e) => {
+                    self.unreadable += jobs.len() as u32;
+                    errors.push(format!("{}: task failed: {e}", jobs[0].host));
+                }
+            }
+        }
+        let mut by_key: BTreeMap<String, Board> = std::mem::take(&mut self.boards)
+            .into_iter()
+            .map(|b| (b.key(), b))
+            .collect();
+        for board in found {
+            by_key.entry(board.key()).or_insert(board);
+        }
+        self.boards = by_key.into_values().collect();
+        errors
+    }
+}
+
+async fn greenhouse_board_of(
+    client: &HttpClient,
+    jobs: &[GreenhouseJob],
+) -> anyhow::Result<Option<Board>> {
+    let Some(first) = jobs.first() else {
+        return Ok(None);
+    };
+    let guesses = first.slug_guesses();
+    for id in jobs.iter().take(JOBS_TRIED_PER_HOST).map(|j| j.id) {
+        for slug in &guesses {
+            let api = url(
+                "https://boards-api.greenhouse.io",
+                &format!("/v1/boards/{}/jobs/{id}", segment(slug)),
+            );
+            if get_json_unless_missing(client, &api).await?.is_some() {
+                return Ok(Board::new(Ats::Greenhouse, slug));
+            }
+        }
+    }
+    Ok(None)
 }
 
 pub fn read_lines(finder: String, text: &str) -> Candidates {
+    let mut jobs = Vec::new();
     let lines = text.lines().map(str::trim).filter(|l| !l.is_empty());
-    Candidates::collect(
-        finder,
-        lines.map(|l| Board::from_id(l).or_else(|| Board::from_url(l))),
-    )
+    let boards: Vec<Option<Board>> = lines
+        .filter_map(|l| {
+            let board = Board::from_id(l).or_else(|| Board::from_url(l));
+            match (board, GreenhouseJob::from_url(l)) {
+                (None, Some(job)) => {
+                    jobs.push(job);
+                    None
+                }
+                (board, _) => Some(board),
+            }
+        })
+        .collect();
+    let mut candidates = Candidates::collect(finder, boards);
+    candidates.greenhouse_jobs = jobs;
+    candidates
 }
 
 pub async fn discover(
@@ -79,7 +159,7 @@ pub async fn discover(
     let mut search = None;
     let mut ran = Vec::new();
     let mut errors = Vec::new();
-    let (candidates, skipped) = match (p.from.as_str(), engine) {
+    let (mut candidates, skipped) = match (p.from.as_str(), engine) {
         (_, Some(engine)) => {
             let mut asked = if p.queries.is_empty() {
                 DEFAULT_QUERIES.map(String::from).to_vec()
@@ -161,6 +241,9 @@ pub async fn discover(
             (read_lines(format!("file:{name}"), &text), false)
         }
     };
+    if !skipped {
+        errors.extend(candidates.resolve_greenhouse_jobs(client).await);
+    }
     let new = if skipped {
         0
     } else {

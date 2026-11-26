@@ -210,7 +210,11 @@ runs. `eval/scale` replays a real ingest offline and compares the databases.
 **Boards.** `loker discover` collects candidate boards from a finder (Common
 Crawl, Exa or Parallel search, or a file of URLs or ids), turns each into a `Board` (`board.rs`, no IO), and keeps one
 row per `Board::key` in `boards`, with every finder that named it in
-`board_finds`. A candidate becomes `live`, `empty` or `missing` only by asking
+`board_finds`. A link to a Greenhouse job on a company's own site
+(`?gh_jid=`, a `GreenhouseJob`) names no board, so discover resolves those in
+a file: slugs guessed from the host are tried against Greenhouse's API for
+that job (two jobs per site at most), and only a guess Greenhouse confirms
+becomes a board; the rest count as unreadable. A candidate becomes `live`, `empty` or `missing` only by asking
 its ATS's API (`discover::check_board`, paced like ingest), so a finder can be
 noisy without being wrong: it decides coverage, never correctness. A check
 that gets no answer leaves the board `unchecked` with its error, to be asked

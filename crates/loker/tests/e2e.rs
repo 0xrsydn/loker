@@ -162,9 +162,11 @@ fn route(target: &str, shrink: bool) -> (&'static str, Value) {
         }
         "/jobs/api/search" => ("200 OK", json!({ "jobs": [] })),
         "/jobs/api" => ("200 OK", json!({ "jobs": himalayas(), "nextCursor": null })),
-        "/v1/boards/acme/jobs" | "/v1/boards/throttled/jobs" => {
+        "/v1/boards/acme/jobs" | "/v1/boards/throttled/jobs" | "/v1/boards/hooli/jobs" => {
             ("200 OK", json!({ "jobs": greenhouse() }))
         }
+        "/v1/boards/hooli/jobs/7" => ("200 OK", greenhouse().remove(0)),
+
         "/v1/boards/acmereferrals/jobs" => {
             let mut jobs = greenhouse();
             for j in &mut jobs {
@@ -1126,7 +1128,10 @@ fn discover_checks_each_board_once_and_asks_again_when_unanswered() {
          greenhouse:acmereferrals\n\
          lever:initech\n\
          ashby:nobody\n\
-         https://example.com/careers\n\n",
+         https://example.com/careers\n\
+         https://jobs.hooli.example/openings?gh_jid=7\n\
+         https://jobs.hooli.example/openings?gh_jid=8\n\
+         https://www.initrode.example/careers?gh_jid=5\n\n",
     )
     .unwrap();
     let args = ["discover", "--from", list.to_str().unwrap(), "--json"];
@@ -1134,13 +1139,27 @@ fn discover_checks_each_board_once_and_asks_again_when_unanswered() {
     assert_eq!(r["finder"], "file:boards.txt");
     assert_eq!(
         (&r["found"], &r["new"], &r["unreadable"]),
-        (&json!(6), &json!(6), &json!(1)),
-        "one board under two spellings counts once: {r:#}"
+        (&json!(7), &json!(7), &json!(2)),
+        "one board under two spellings counts once, and a Greenhouse job on a company's \
+         site names its board when Greenhouse has that job: {r:#}"
     );
     assert_eq!(
         r["checked"],
-        json!({ "live": 2, "empty": 1, "missing": 1, "private": 1, "unchecked": 0, "failed": 1 }),
+        json!({ "live": 3, "empty": 1, "missing": 1, "private": 1, "unchecked": 0, "failed": 1 }),
         "a referrals-only board has jobs, but not for the public"
+    );
+    let asked: Vec<String> = stub
+        .log
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|t| t.contains("/jobs/") && (t.contains("hooli") || t.contains("initrode")))
+        .cloned()
+        .collect();
+    assert_eq!(
+        asked,
+        ["/v1/boards/hooli/jobs/7", "/v1/boards/initrode/jobs/5"],
+        "one confirmed job settles its site; a site whose guesses miss is asked once per guess"
     );
 
     let again = home.json(&args);
@@ -1152,7 +1171,7 @@ fn discover_checks_each_board_once_and_asks_again_when_unanswered() {
     );
     assert_eq!(
         again["boards"],
-        json!({ "live": 2, "empty": 1, "missing": 1, "private": 1, "unchecked": 1, "failed": 1 })
+        json!({ "live": 3, "empty": 1, "missing": 1, "private": 1, "unchecked": 1, "failed": 1 })
     );
 }
 

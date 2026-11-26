@@ -263,14 +263,7 @@ impl Board {
     }
 
     pub fn from_url(raw: &str) -> Option<Board> {
-        let raw = raw.trim();
-        let url = Url::parse(raw)
-            .ok()
-            .filter(|u| u.has_host())
-            .or_else(|| Url::parse(&format!("https://{raw}")).ok())?;
-        if !matches!(url.scheme(), "http" | "https") {
-            return None;
-        }
+        let url = web_url(raw)?;
         let host = url.host_str()?.trim_start_matches("www.");
         let segments: Vec<String> = url
             .path_segments()?
@@ -327,6 +320,78 @@ impl Board {
         };
         Board::new(ats, &slug)
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GreenhouseJob {
+    pub host: String,
+    pub id: u64,
+}
+
+impl GreenhouseJob {
+    pub fn from_url(raw: &str) -> Option<GreenhouseJob> {
+        let url = web_url(raw)?;
+        let host = url.host_str()?.to_lowercase();
+        if host == "greenhouse.io" || host.ends_with(".greenhouse.io") {
+            return None;
+        }
+        let id = url
+            .query_pairs()
+            .find(|(k, _)| k == "gh_jid")?
+            .1
+            .parse()
+            .ok()?;
+        Some(GreenhouseJob { host, id })
+    }
+
+    pub fn slug_guesses(&self) -> Vec<String> {
+        let labels: Vec<&str> = self.host.split('.').collect();
+        let named = |ls: &[&str]| -> Vec<String> {
+            ls.iter()
+                .filter(|l| !CAREERS_HOST_WORDS.contains(l))
+                .map(|l| l.to_string())
+                .collect()
+        };
+        let mut names = named(&labels[..labels.len().saturating_sub(1)]);
+        if names.is_empty() {
+            names = named(&labels[labels.len().saturating_sub(1)..]);
+        }
+        let mut guesses: Vec<String> = Vec::new();
+        for name in names {
+            let bare = std::iter::once(name.clone())
+                .chain(std::iter::once(name.replace('-', "")))
+                .chain(CAREERS_NAME_SUFFIXES.iter().filter_map(|s| {
+                    name.strip_suffix(s)
+                        .filter(|rest| rest.len() >= 2)
+                        .map(String::from)
+                }));
+            for guess in bare {
+                if valid_slug(&guess) && !guesses.contains(&guess) {
+                    guesses.push(guess);
+                }
+            }
+        }
+        guesses.truncate(GUESSES_PER_HOST);
+        guesses
+    }
+}
+
+const GUESSES_PER_HOST: usize = 4;
+
+const CAREERS_HOST_WORDS: &[&str] = &[
+    "www", "careers", "career", "jobs", "job", "explore", "apply", "boards", "about", "app",
+    "work", "join", "hiring", "talent", "en", "us",
+];
+
+const CAREERS_NAME_SUFFIXES: &[&str] = &["careers", "jobs", "hq", "inc"];
+
+fn web_url(raw: &str) -> Option<Url> {
+    let raw = raw.trim();
+    let url = Url::parse(raw)
+        .ok()
+        .filter(|u| u.has_host())
+        .or_else(|| Url::parse(&format!("https://{raw}")).ok())?;
+    matches!(url.scheme(), "http" | "https").then_some(url)
 }
 
 const RECRUITEE_HOSTS: &[&str] = &[
@@ -470,6 +535,57 @@ mod tests {
         for (url, want) in cases {
             let got = Board::from_url(url).map(|b| b.to_string());
             assert_eq!(got.as_deref(), *want, "{url}");
+        }
+    }
+
+    #[test]
+    fn a_greenhouse_job_on_a_company_site_names_its_board_slugs_to_try() {
+        type JobAndGuesses = Option<(u64, &'static [&'static str])>;
+        let cases: &[(&str, JobAndGuesses)] = &[
+            (
+                "https://stripe.com/jobs/search?gh_jid=8399913",
+                Some((8399913, &["stripe"])),
+            ),
+            (
+                "https://careers.datadoghq.com/detail/7012345/?gh_jid=7012345",
+                Some((7012345, &["datadoghq", "datadog"])),
+            ),
+            (
+                "https://www.pinterestcareers.com/jobs/?gh_jid=8268342",
+                Some((8268342, &["pinterestcareers", "pinterest"])),
+            ),
+            (
+                "https://www.coalitioninc.com/careers?gh_jid=5",
+                Some((5, &["coalitioninc", "coalition"])),
+            ),
+            (
+                "https://about.nextdoor.com/careers/?gh_jid=1",
+                Some((1, &["nextdoor"])),
+            ),
+            (
+                "https://instacart.careers/job/?gh_jid=2",
+                Some((2, &["instacart"])),
+            ),
+            (
+                "https://careers.godaddy/x?gh_jid=3",
+                Some((3, &["godaddy"])),
+            ),
+            (
+                "https://jobs.sofi-tech.com/?gh_jid=4",
+                Some((4, &["sofi-tech", "sofitech"])),
+            ),
+            (
+                "https://job-boards.greenhouse.io/stripe/jobs/1?gh_jid=1",
+                None,
+            ),
+            ("https://stripe.com/jobs/search?gh_jid=abc", None),
+            ("https://stripe.com/jobs/search", None),
+            ("ftp://stripe.com/?gh_jid=1", None),
+        ];
+        for (url, want) in cases {
+            let got = GreenhouseJob::from_url(url).map(|j| (j.id, j.slug_guesses()));
+            let want = want.map(|(id, slugs)| (id, slugs.iter().map(|s| s.to_string()).collect()));
+            assert_eq!(got, want, "{url}");
         }
     }
 
