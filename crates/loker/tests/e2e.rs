@@ -84,7 +84,11 @@ fn stub() -> Stub {
                 let _ = stream.write_all(&bytes);
                 continue;
             }
-            let (status, body) = route(&target, flag.load(Ordering::SeqCst));
+            let (status, body) = if path == "/api/v3/accounts/piedpiper/jobs" {
+                workable_hybrid_page(times)
+            } else {
+                route(&target, flag.load(Ordering::SeqCst))
+            };
             let body = match body {
                 Value::String(text) => text,
                 other => other.to_string(),
@@ -1645,7 +1649,28 @@ fn workable_board_jobs() -> Vec<Value> {
             ("US", "United States"),
             "Austin",
         ),
+        job(
+            "B1C2D3E4F5",
+            "Warehouse Lead",
+            false,
+            ("DE", "Germany"),
+            "Berlin",
+        ),
     ]
+}
+
+fn workable_hybrid_page(times: usize) -> (&'static str, Value) {
+    if times % 2 == 1 {
+        (
+            "200 OK",
+            json!({ "results": [{ "shortcode": "Z9Y8X7W6V5", "workplace": "hybrid" }], "nextPage": "page-2", "total": 2 }),
+        )
+    } else {
+        (
+            "200 OK",
+            json!({ "results": [{ "shortcode": "F6A7B8C9D0", "workplace": "hybrid" }], "total": 2 }),
+        )
+    }
 }
 
 #[test]
@@ -1653,7 +1678,16 @@ fn a_workable_board_is_read_under_its_lower_case_account() {
     let stub = stub();
     let home = Home::new("workable-board", &stub);
     let r = home.ingest("workable:PiedPiper");
-    assert_eq!(r["new"], 2, "{r:#}");
+    assert_eq!(r["new"], 3, "{r:#}");
+    let workplace = |q: &str| {
+        let found = home.json(&["search", q, "--json"]);
+        found["jobs"][0]["eligibility"]["workplace"].clone()
+    };
+    assert_eq!(
+        (workplace("office"), workplace("warehouse")),
+        (json!("hybrid"), json!("onsite")),
+        "the widget says only telecommuting or not; Workable's hybrid list tells hybrid from on-site"
+    );
     let jobs = home.json(&["search", "compression", "--json"]);
     let job = &jobs["jobs"][0];
     assert_eq!(job["company"], "Pied Piper", "{job:#}");
@@ -1664,7 +1698,19 @@ fn a_workable_board_is_read_under_its_lower_case_account() {
     );
     assert_eq!(
         *stub.log.lock().unwrap(),
-        ["/api/v1/widget/accounts/piedpiper?details=true"]
+        [
+            "/api/v1/widget/accounts/piedpiper?details=true",
+            "/api/v3/accounts/piedpiper/jobs",
+            "/api/v3/accounts/piedpiper/jobs"
+        ]
+    );
+    assert_eq!(
+        *stub.bodies.lock().unwrap(),
+        [
+            json!({ "workplace": ["hybrid"] }),
+            json!({ "workplace": ["hybrid"], "token": "page-2" })
+        ],
+        "the hybrid list is asked page by page"
     );
 
     let gone = home.run(&["ingest", "workable:nobody", "--json"]);

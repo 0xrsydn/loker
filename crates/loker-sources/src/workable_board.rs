@@ -1,5 +1,5 @@
 use chrono::{NaiveDate, TimeZone, Utc};
-use loker_core::model::NewJob;
+use loker_core::model::{Eligibility, NewJob, Workplace};
 use loker_core::normalize::{eligibility_from_text, employment_type};
 use serde::Deserialize;
 use serde_json::Value;
@@ -7,6 +7,10 @@ use serde_json::Value;
 use crate::{HttpClient, get_json, html_to_md};
 
 const COMPANY_NAME_FIELD: &str = "company_name";
+const WORKPLACE_FIELD: &str = "workplace";
+const HYBRID: &str = "hybrid";
+const LIST_PAGES_AT_MOST: usize = 200;
+const LIST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
 pub async fn fetch(client: &HttpClient, account: &str) -> anyhow::Result<Vec<Value>> {
     let url = crate::url(
@@ -32,7 +36,69 @@ pub async fn fetch(client: &HttpClient, account: &str) -> anyhow::Result<Vec<Val
             job.insert(COMPANY_NAME_FIELD.into(), Value::String(company.clone()));
         }
     }
-    Ok(one_per_shortcode(jobs))
+    let mut jobs = one_per_shortcode(jobs);
+    let in_person = |job: &Value| job.get("telecommuting").and_then(Value::as_bool) != Some(true);
+    if jobs.iter().any(in_person) {
+        let hybrid = hybrid_shortcodes(client, account).await?;
+        for job in jobs.iter_mut().filter(|j| in_person(j)) {
+            let listed = job
+                .get("shortcode")
+                .and_then(Value::as_str)
+                .is_some_and(|code| hybrid.contains(code));
+            if let (true, Some(fields)) = (listed, job.as_object_mut()) {
+                fields.insert(WORKPLACE_FIELD.into(), Value::String(HYBRID.into()));
+            }
+        }
+    }
+    Ok(jobs)
+}
+
+async fn hybrid_shortcodes(
+    client: &HttpClient,
+    account: &str,
+) -> anyhow::Result<std::collections::HashSet<String>> {
+    let url = crate::url(
+        "https://apply.workable.com",
+        &format!(
+            "/api/v3/accounts/{}/jobs",
+            crate::segment(&account.to_lowercase())
+        ),
+    );
+    let mut codes = std::collections::HashSet::new();
+    let mut token: Option<String> = None;
+    for _ in 0..LIST_PAGES_AT_MOST {
+        let mut body = serde_json::json!({ WORKPLACE_FIELD: [HYBRID] });
+        if let Some(t) = &token {
+            body["token"] = Value::String(t.clone());
+        }
+        let page = crate::post_json(
+            client,
+            &url,
+            ("accept", "application/json"),
+            &body,
+            LIST_TIMEOUT,
+        )
+        .await?;
+        let results = page
+            .get("results")
+            .and_then(Value::as_array)
+            .ok_or_else(|| anyhow::anyhow!("workable:{account}: expected a `results` array"))?;
+        codes.extend(
+            results
+                .iter()
+                .filter_map(|j| j.get("shortcode")?.as_str())
+                .map(String::from),
+        );
+        token = page
+            .get("nextPage")
+            .and_then(Value::as_str)
+            .filter(|t| !t.is_empty())
+            .map(String::from);
+        if token.is_none() || results.is_empty() {
+            return Ok(codes);
+        }
+    }
+    anyhow::bail!("workable:{account}: more than {LIST_PAGES_AT_MOST} pages of hybrid jobs")
 }
 
 pub fn one_per_shortcode(jobs: Vec<Value>) -> Vec<Value> {
@@ -89,6 +155,7 @@ struct Item {
     employment_type: Option<String>,
     #[serde(default)]
     telecommuting: bool,
+    workplace: Option<String>,
     department: Option<String>,
     function: Option<String>,
     experience: Option<String>,
@@ -159,6 +226,11 @@ pub fn transform(source_id: &str, account: &str, raw: Value) -> anyhow::Result<N
             description_md.as_deref().unwrap_or("")
         );
         crate::remote_listed("Workable", &text, &stated, true)
+    } else if item.workplace.as_deref() == Some(HYBRID) {
+        Eligibility {
+            workplace: Workplace::Hybrid,
+            ..eligibility_from_text(&text, Some(false))
+        }
     } else {
         eligibility_from_text(&text, Some(false))
     };

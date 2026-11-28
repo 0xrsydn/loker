@@ -443,8 +443,13 @@ Combinator's 429.
   account names it. A job is listed once per city under one shortcode (52
   jobs listed 196 times on one board), so the fetch keeps the first and adds
   the others' locations to it, or the copies would overwrite each other on
-  every ingest. `telecommuting` jobs take the remote Recruitee rule; the
-  rest are on-site, since the answer can't tell hybrid. `experience` is a
+  every ingest. `telecommuting` jobs take the remote Recruitee rule. That
+  flag is all the widget says, so a board with any other job also asks
+  Workable's job list for its hybrid jobs alone (`/api/v3/accounts/<account>/jobs`
+  with `workplace: ["hybrid"]`, 10 a page, paged by `token`): 33 of 730 on
+  one board, 4 requests. The fetch marks them `workplace: hybrid`; the rest
+  are on-site. A failed list fails the fetch, or the labels would flip
+  between ingests. `experience` is a
   level only where it names one (as SmartRecruiters'): "Mid-Senior level" and
   "Associate" span several. No pay fields.
 - *Y Combinator:* no JSON API; each page is Rails + Inertia with its data in

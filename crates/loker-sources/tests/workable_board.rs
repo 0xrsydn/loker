@@ -156,6 +156,15 @@ fn a_workable_board_job_says_where_it_is_and_who_may_apply() {
 }
 
 #[test]
+fn a_job_on_workables_hybrid_list_is_hybrid_where_it_is() {
+    let mut marked = jobs().remove(2);
+    marked["workplace"] = json!("hybrid");
+    let job = transform("workable:huggingface", "huggingface", marked).unwrap();
+    assert_eq!(job.eligibility.scope(), Scope::Hybrid);
+    assert_eq!(job.eligibility.countries, vec!["US".to_string()]);
+}
+
+#[test]
 fn without_the_board_name_the_account_names_the_company() {
     let mut raw = jobs().remove(0);
     raw.as_object_mut().unwrap().remove("company_name");
