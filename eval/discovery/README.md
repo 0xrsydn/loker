@@ -169,3 +169,52 @@ for a list, not next to a crawl.
 The aggregators loker reads give nothing here: their `applyUrl` is their
 own page (Himalayas, Jobicy, RemoteOK, We Work Remotely, Workable; 9 of
 1,839 listings name an ATS link anywhere in their data).
+
+### ATSs loker doesn't read, and more than one crawl (2026-11-28)
+
+Candidate boards (distinct slugs from status-200 index records under each
+ATS's hosts) in the four newest crawls, by a prototype outside loker, so
+its Greenhouse and Ashby counts differ a little from the finder's:
+
+| ATS | 2026-47 | 2026-43 | 2026-39 | 2026-34 | union |
+|---|---|---|---|---|---|
+| Workday | 5,405 | 5,180 | 5,183 | 4,560 | 9,735 |
+| BambooHR | 2,732 | 2,677 | 3,101 | 2,545 | 7,039 |
+| Workable | 3,727 | 2,935 | 3,157 | 2,794 | 6,131 |
+| Greenhouse | 3,516 | 3,305 | 3,654 | 3,353 | 5,308 |
+| Personio | 2,317 | 2,218 | 1,232 | 1,323 | 3,908 |
+| iCIMS | 2,267 | 2,173 | 1,875 | 1,957 | 3,518 |
+| Ashby | 613 | 400 | 2,530 | 2,398 | 3,341 |
+| Breezy | 67 | 61 | 58 | 1,836 | 1,884 |
+| SmartRecruiters | 792 | 752 | 705 | 497 | 1,350 |
+| Rippling | 282 | 847 | 723 | 682 | 1,274 |
+| Recruitee | 716 | 597 | 284 | 494 | 1,177 |
+| Gem | 100 | 71 | 936 | 8 | 964 |
+| Lever | 47 | 49 | 45 | 54 | 73 |
+
+A host's share of a crawl swings: Ashby has 613 boards in the newest crawl
+and 2,530 in 2026-39, so one crawl misses most of them. Lever is thin in
+every crawl; the crawl is not its finder.
+
+Random candidates asked the ATS's public per-company endpoint, live meaning
+at least one job, extrapolated to the union:
+
+| ATS | sampled | live | jobs sampled | est. live boards | est. jobs |
+|---|---|---|---|---|---|
+| Workable | 400 | 52% | 5,667 | 3,200 | 87,000 (74,000 without its largest board) |
+| BambooHR | 100 | 74% | 637 | 5,200 | 45,000 |
+| Personio | 100 | 57% | 585 | 2,200 | 23,000 |
+| Breezy | 100 | 54% | 1,083 | 1,000 | 20,000 |
+| Rippling | 100 | 75% | 1,548 | 960 | 20,000 |
+| Gem | 100 | 54% | 411 | 520 | 4,000 |
+
+Workable's board answer (`apply.workable.com/api/v1/widget/accounts/<slug>`,
+one request, `details=true` for descriptions, 404 when missing) has 23% of
+its jobs remote (`telecommuting`), mostly US, UK, Malaysia, Ireland and
+Canada. A median live board has 6 jobs; one has 865 (15% of the sample's).
+Candidates from the newest crawl were 61% live, those only in older crawls
+38%. The `workable` source reaches 1,000 of the search's 48,875 remote jobs
+(its 50-page cap; the search holds 172,070 jobs in all) and 20 of the
+sampled boards' 5,667 jobs (0.4%), so boards are nearly all new jobs.
+Sample sizes of 100 put about ±10 points on a live share, and job totals
+follow a few large boards.
