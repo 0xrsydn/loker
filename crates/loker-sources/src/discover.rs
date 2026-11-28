@@ -465,6 +465,31 @@ pub async fn check_board(client: &HttpClient, board: &Board) -> anyhow::Result<B
                 company,
             ))
         }
+        Ats::Workable => {
+            let spelled = board.slug.to_lowercase();
+            let api = url(
+                "https://apply.workable.com",
+                &format!("/api/v1/widget/accounts/{}", segment(&spelled)),
+            );
+            let Some(body) = get_json_unless_missing(client, &api).await? else {
+                return Ok(missing);
+            };
+            let jobs = body
+                .get("jobs")
+                .and_then(Value::as_array)
+                .map(Vec::as_slice)
+                .unwrap_or_default();
+            let company = body
+                .get("name")
+                .and_then(Value::as_str)
+                .and_then(|name| Company::new(name, None));
+            Ok(BoardCheck::answered(
+                spelled,
+                !jobs.is_empty(),
+                Some(jobs.len() as u32),
+                company,
+            ))
+        }
     }
 }
 

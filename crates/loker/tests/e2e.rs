@@ -57,7 +57,11 @@ fn stub() -> Stub {
                     .filter(|t| t.split('?').next() == Some(&path))
                     .count()
             };
-            if path == "/posting-api/job-board/fading" && times > 1 {
+            if matches!(
+                path.as_str(),
+                "/posting-api/job-board/fading" | "/api/v1/widget/accounts/fading"
+            ) && times > 1
+            {
                 let _ = write!(
                     stream,
                     "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
@@ -138,6 +142,10 @@ fn cc_block(target: &str) -> Option<Vec<u8>> {
                 "io,greenhouse,boards)/robots.txt",
                 "https://boards.greenhouse.io/robots.txt",
             ),
+            (
+                "com,workable,apply)/wonka/j/ab12cd34ef",
+                "https://apply.workable.com/Wonka/j/AB12CD34EF/",
+            ),
         ])),
         _ => None,
     }
@@ -174,6 +182,13 @@ fn route(target: &str, shrink: bool) -> (&'static str, Value) {
             }
             ("200 OK", json!({ "jobs": jobs }))
         }
+        "/api/v1/widget/accounts/wonka" => (
+            "200 OK",
+            json!({
+                "name": "Wonka Industries",
+                "jobs": [{ "title": "Chocolatier", "shortcode": "AB12CD34EF" }]
+            }),
+        ),
         "/v1/boards/broken/jobs" => ("500 Internal Server Error", json!({ "error": "boom" })),
         "/posting-api/job-board/globex" => {
             let mut jobs = ashby();
@@ -231,6 +246,10 @@ fn route(target: &str, shrink: bool) -> (&'static str, Value) {
         "/v0/postings/initech" if query.contains("skip=0") => ("200 OK", Value::Array(lever())),
         "/v0/postings/initech" => ("200 OK", json!([])),
         "/umbrella.recruitee.com/api/offers/" => ("200 OK", json!({ "offers": recruitee() })),
+        "/api/v1/widget/accounts/piedpiper" | "/api/v1/widget/accounts/fading" => (
+            "200 OK",
+            json!({ "name": "Pied Piper", "jobs": workable_board_jobs() }),
+        ),
         "/v1/companies/Initrode/postings" if query.contains("offset=0") => {
             let mut listed: Vec<Value> = smartrecruiters()
                 .into_iter()
@@ -1127,6 +1146,7 @@ fn discover_checks_each_board_once_and_asks_again_when_unanswered() {
          greenhouse:broken\n\
          greenhouse:acmereferrals\n\
          lever:initech\n\
+         https://apply.workable.com/Wonka/j/AB12CD34EF/\n\
          ashby:nobody\n\
          https://example.com/careers\n\
          https://jobs.hooli.example/openings?gh_jid=7\n\
@@ -1139,16 +1159,16 @@ fn discover_checks_each_board_once_and_asks_again_when_unanswered() {
     assert_eq!(r["finder"], "file:boards.txt");
     assert_eq!(
         (&r["found"], &r["new"], &r["unreadable"]),
-        (&json!(7), &json!(7), &json!(2)),
+        (&json!(8), &json!(8), &json!(2)),
         "one board under two spellings counts once, and a Greenhouse job on a company's \
          site names its board when Greenhouse has that job: {r:#}"
     );
     assert_eq!(
         r["checked"],
-        json!({ "live": 3, "empty": 1, "missing": 1, "private": 1, "unchecked": 0, "failed": 1 }),
+        json!({ "live": 4, "empty": 1, "missing": 1, "private": 1, "unchecked": 0, "failed": 1 }),
         "a referrals-only board has jobs, but not for the public"
     );
-    let asked: Vec<String> = stub
+    let mut asked: Vec<String> = stub
         .log
         .lock()
         .unwrap()
@@ -1156,6 +1176,7 @@ fn discover_checks_each_board_once_and_asks_again_when_unanswered() {
         .filter(|t| t.contains("/jobs/") && (t.contains("hooli") || t.contains("initrode")))
         .cloned()
         .collect();
+    asked.sort();
     assert_eq!(
         asked,
         ["/v1/boards/hooli/jobs/7", "/v1/boards/initrode/jobs/5"],
@@ -1171,7 +1192,7 @@ fn discover_checks_each_board_once_and_asks_again_when_unanswered() {
     );
     assert_eq!(
         again["boards"],
-        json!({ "live": 3, "empty": 1, "missing": 1, "private": 1, "unchecked": 1, "failed": 1 })
+        json!({ "live": 4, "empty": 1, "missing": 1, "private": 1, "unchecked": 1, "failed": 1 })
     );
 }
 
@@ -1183,12 +1204,12 @@ fn discover_reads_the_newest_common_crawl_once() {
     assert_eq!(r["finder"], "commoncrawl:CC-MAIN-2026-43");
     assert_eq!(
         (&r["found"], &r["unreadable"]),
-        (&json!(3), &json!(1)),
+        (&json!(4), &json!(1)),
         "{r:#}"
     );
     assert_eq!(
         r["checked"],
-        json!({ "live": 2, "empty": 1, "missing": 0, "private": 0, "unchecked": 0, "failed": 0 })
+        json!({ "live": 3, "empty": 1, "missing": 0, "private": 0, "unchecked": 0, "failed": 0 })
     );
     assert!(
         !stub
@@ -1217,11 +1238,11 @@ fn discover_asks_a_search_engine_for_board_pages() {
     assert_eq!(r["finder"], "exa");
     assert_eq!(
         (&r["found"], &r["unreadable"]),
-        (&json!(2), &json!(10)),
+        (&json!(2), &json!(12)),
         "a board named by a job page and its own page counts once: {r:#}"
     );
     assert!(
-        (r["costUsd"].as_f64().unwrap() - 10.0 * 0.097).abs() < 1e-9,
+        (r["costUsd"].as_f64().unwrap() - 12.0 * 0.097).abs() < 1e-9,
         "{r:#}"
     );
     assert_eq!(r["checked"]["live"], 2);
@@ -1238,7 +1259,7 @@ fn discover_asks_a_search_engine_for_board_pages() {
     };
     let sent = |i: usize, field: &str| stub.bodies.lock().unwrap()[i].pointer(field).cloned();
     assert_eq!(
-        (0..5)
+        (0..6)
             .map(|i| (
                 sent(i, "/includeDomains/0").unwrap(),
                 sent(i, "/numResults").unwrap()
@@ -1246,16 +1267,17 @@ fn discover_asks_a_search_engine_for_board_pages() {
             .collect::<Vec<_>>(),
         [
             (json!("jobs.ashbyhq.com"), json!(20)),
-            (json!("boards.greenhouse.io"), json!(20)),
-            (json!("jobs.lever.co"), json!(20)),
-            (json!("recruitee.com"), json!(20)),
-            (json!("jobs.smartrecruiters.com"), json!(20)),
+            (json!("boards.greenhouse.io"), json!(16)),
+            (json!("jobs.lever.co"), json!(16)),
+            (json!("recruitee.com"), json!(16)),
+            (json!("jobs.smartrecruiters.com"), json!(16)),
+            (json!("apply.workable.com"), json!(16)),
         ],
         "a query is one search per ATS, sharing 100 results"
     );
     assert!(excluded(0, "/excludeDomains").is_empty());
     assert!(
-        excluded(6, "/excludeDomains").contains(&"job-boards.greenhouse.io/acme".to_string()),
+        excluded(7, "/excludeDomains").contains(&"job-boards.greenhouse.io/acme".to_string()),
         "a query leaves out what the one before it found"
     );
 
@@ -1278,7 +1300,7 @@ fn discover_asks_a_search_engine_for_board_pages() {
     );
     assert!(r.get("costUsd").is_none(), "Parallel states no cost");
     assert_eq!(
-        excluded(11, "/advanced_settings/source_policy/exclude_domains"),
+        excluded(13, "/advanced_settings/source_policy/exclude_domains"),
         ["job-boards.greenhouse.io/acme"],
         "each ATS's search leaves out that ATS's known boards"
     );
@@ -1292,8 +1314,8 @@ fn discover_asks_a_search_engine_for_board_pages() {
     };
     assert_eq!(
         (searches("/search"), searches("/v1/search")),
-        (10, 60),
-        "five searches per query, a dozen queries by default"
+        (12, 72),
+        "six searches per query, a dozen queries by default"
     );
     home.json(&[
         "discover",
@@ -1304,7 +1326,7 @@ fn discover_asks_a_search_engine_for_board_pages() {
         "--again",
         "--json",
     ]);
-    assert_eq!(searches("/search"), 15, "--again sends a query anew");
+    assert_eq!(searches("/search"), 18, "--again sends a query anew");
 
     let out = home
         .cmd(&["discover", "--from", "exa", "--query", "unseen", "--json"])
@@ -1592,5 +1614,91 @@ fn a_model_classifies_roles_once_per_job() {
         again["asked"].as_u64(),
         Some(0),
         "answers are cached per job content: {again:#}"
+    );
+}
+
+fn workable_board_jobs() -> Vec<Value> {
+    let job = |code: &str, title: &str, remote: bool, country: (&str, &str), city: &str| {
+        json!({
+            "title": title, "shortcode": code, "employment_type": "Full-time",
+            "telecommuting": remote, "department": "Engineering",
+            "url": format!("https://apply.workable.com/j/{code}"),
+            "application_url": format!("https://apply.workable.com/j/{code}/apply"),
+            "published_on": "2026-11-20", "created_at": "2026-11-20",
+            "country": country.1, "city": city,
+            "locations": [{ "country": country.1, "countryCode": country.0, "city": city, "region": null, "hidden": false }],
+            "description": format!("<p>{title}: build the compression platform.</p>")
+        })
+    };
+    vec![
+        job(
+            "A1B2C3D4E5",
+            "Compression Engineer",
+            true,
+            ("PL", "Poland"),
+            "Warsaw",
+        ),
+        job(
+            "F6A7B8C9D0",
+            "Office Lead",
+            false,
+            ("US", "United States"),
+            "Austin",
+        ),
+    ]
+}
+
+#[test]
+fn a_workable_board_is_read_under_its_lower_case_account() {
+    let stub = stub();
+    let home = Home::new("workable-board", &stub);
+    let r = home.ingest("workable:PiedPiper");
+    assert_eq!(r["new"], 2, "{r:#}");
+    let jobs = home.json(&["search", "compression", "--json"]);
+    let job = &jobs["jobs"][0];
+    assert_eq!(job["company"], "Pied Piper", "{job:#}");
+    assert_eq!(job["eligibility"]["countries"], json!(["PL"]), "{job:#}");
+    assert_eq!(
+        job["url"], "https://apply.workable.com/j/A1B2C3D4E5/apply",
+        "{job:#}"
+    );
+    assert_eq!(
+        *stub.log.lock().unwrap(),
+        ["/api/v1/widget/accounts/piedpiper?details=true"]
+    );
+
+    let gone = home.run(&["ingest", "workable:nobody", "--json"]);
+    assert!(
+        !gone.status.success(),
+        "an account Workable doesn't know is an error"
+    );
+}
+
+#[test]
+fn a_workable_board_that_disappears_is_fetched_no_more() {
+    let stub = stub();
+    let home = Home::new("workable-fading", &stub);
+    std::fs::create_dir_all(&home.dir).unwrap();
+    std::fs::write(
+        home.dir.join("config.toml"),
+        "version = 1\n\n[[sources]]\nid = \"greenhouse:acme\"\n\n[discovery]\ningest = true\n",
+    )
+    .unwrap();
+    let list = home.dir.join("boards.txt");
+    std::fs::write(&list, "workable:fading\n").unwrap();
+    let found = home.json(&["discover", "--from", list.to_str().unwrap(), "--json"]);
+    assert_eq!(found["checked"]["live"], 1, "{found:#}");
+
+    let first = home.run(&["ingest", "--all", "--json"]);
+    let first: Value = serde_json::from_slice(&first.stdout).unwrap();
+    assert_eq!(first["ok"], false, "the account is gone: {first:#}");
+    let second = home.json(&["ingest", "--all", "--json"]);
+    assert_eq!(
+        (
+            second["ok"].clone(),
+            second["sources"].as_array().map(Vec::len)
+        ),
+        (json!(true), Some(1)),
+        "a 404 from ingest marks the board missing: {second:#}"
     );
 }

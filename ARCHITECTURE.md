@@ -433,6 +433,20 @@ Combinator's 429.
   posting hints so, else `not_stated`. The stored description adds the
   requirements section, which often says where the hire must be. Only
   staleness closes its jobs.
+- *Workable boards* (`workable:<account>`, not the search above): one
+  request per board (`apply.workable.com/api/v1/widget/accounts/<account>`,
+  `details=true` for descriptions) returns every published job, so the fetch
+  is the complete board, keyed by shortcode. Workable answers only the
+  lower-case account and 404 for an unknown one. The answer names the
+  company once, not per job, so the fetch copies it onto each job as
+  `company_name` (the check reads it too, with no page request), else the
+  account names it. A job is listed once per city under one shortcode (52
+  jobs listed 196 times on one board), so the fetch keeps the first and adds
+  the others' locations to it, or the copies would overwrite each other on
+  every ingest. `telecommuting` jobs take the remote Recruitee rule; the
+  rest are on-site, since the answer can't tell hybrid. `experience` is a
+  level only where it names one (as SmartRecruiters'): "Mid-Senior level" and
+  "Associate" span several. No pay fields.
 - *Y Combinator:* no JSON API; each page is Rails + Inertia with its data in
   one `data-page` attribute. Listing routes are capped (20 on the landing
   page, 36–50 per role or location) and ignore pagination, but the sitemap

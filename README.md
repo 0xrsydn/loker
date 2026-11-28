@@ -10,7 +10,7 @@ Indonesia at UTC+7", not just "remote".
 
 > Status: early foundation. Sources: Himalayas, Jobicy, Remote OK, We Work
 > Remotely, Workable (opt-in), Y Combinator's board, and any company's
-> Greenhouse, Ashby, Lever, Recruitee or SmartRecruiters board. CLI and MCP (stdio). REST and the web UI
+> Greenhouse, Ashby, Lever, Recruitee, SmartRecruiters or Workable board. CLI and MCP (stdio). REST and the web UI
 > come next.
 
 ## Try it
@@ -32,7 +32,7 @@ cargo run -- roles enrich                      # optional: Jev classifies roles 
 cargo run -- search --country ID --tz 7 --min-verdict yes --titles --limit 100   # everything you can apply to, one line each
 cargo run -- get j_6b78581675                  # full details for ids from a search
 cargo run -- ingest ashby:clera                # one company's board: ashby:<slug>, greenhouse:<slug>, lever:<site>,
-                                               #   recruitee:<slug>, smartrecruiters:<company>
+                                               #   recruitee:<slug>, smartrecruiters:<company>, workable:<account>
 cargo run -- ingest remoteok                   # also: jobicy, weworkremotely
 cargo run -- ingest workable --country PH       # Workable's search, remote jobs; opt-in (not a published API)
 cargo run -- ingest ycombinator --pages 50      # YC's whole board: a sitemap, then one request per company (~2 h)
@@ -174,8 +174,10 @@ them. `loker discover` reads board URLs or ids, stores each board once, then
 asks each new board's API whether it exists: `live` (open jobs), `empty`,
 `missing`, or `private` (jobs not for the public: an internal, referral-only
 or talent-community board, or a LinkedIn mirror, told by its name). Each board is stored under a key, so two spellings of one board
-count once: Ashby, Greenhouse, Recruitee and SmartRecruiters slugs ignore
-case, Lever's don't (`lever:Palantir` is not `lever:palantir`).
+count once: Ashby, Greenhouse, Recruitee, SmartRecruiters and Workable slugs
+ignore case, Lever's don't (`lever:Palantir` is not `lever:palantir`).
+Workable answers only the lower-case account (`huggingface`, not
+`HuggingFace`), so its boards are kept and asked in lower case.
 SmartRecruiters answers a company it doesn't know with an empty list, so
 such a board reads as `empty`, not `missing`. Slugs keep their spaces (`ashby:Hippocratic AI`),
 and a check stores the spelling the ATS itself uses, with the company's name
@@ -193,7 +195,7 @@ cargo run -- discover --from exa --query "robotics startup"   # web search, paid
 
 By default it reads [Common Crawl](https://commoncrawl.org)'s URL index, a
 free monthly crawl of the web, for URLs on the ATS hosts (EU hosts and
-every `*.recruitee.com` included), without its rate-limited query server.
+every `*.recruitee.com` and `apply.workable.com` included), without its rate-limited query server.
 Each crawl is read once; `--again` reads it anew. CC-MAIN-2026-43 named
 5,582 boards in 31 s (1,079 Ashby, 4,173 Greenhouse, 330 Lever);
 CC-MAIN-2026-47 named 7,505 in 40 s (1,119 Ashby, 4,591 Greenhouse, 63
@@ -205,8 +207,9 @@ loads as a file. Checking those 509 took 113 s: 503 live, 6 empty.
 
 `--from exa` and `--from parallel` ask a web search API for board pages
 instead, which finds the newer, smaller companies a crawl misses. Each
-`--query` asks for up to 100 board pages, a fifth from each ATS (one search
-per ATS), about $0.15 on either; with no `--query` a dozen roles and
+`--query` asks for up to 100 board pages, a sixth from each ATS (one search
+per ATS), about $0.15 on either when there were five ATSs, so likely a
+fifth more with Workable's search (not measured yet); with no `--query` a dozen roles and
 sectors are searched.
 The key comes from `EXA_API_KEY` or `PARALLEL_API_KEY`, and the report
 shows the cost when the engine states it (Exa does). On 2026-11-23 the
@@ -291,7 +294,7 @@ prints exactly what the MCP tool returns as structured content.
 | Crate | Role |
 |---|---|
 | `loker-core` | Domain model, eligibility verdicts, `normalize` (match keys, URLs, pay, locations), `dedup` (which listings are one job and what that job says, with no IO), the SQLite store that loads rows for those rules and writes their answers, and `api`: the typed v1 contract plus the store-only operations. No transport code. |
-| `loker-sources` | Adapters (`fetch` + `transform` each): Himalayas, Jobicy, Remote OK, We Work Remotely, Y Combinator, Greenhouse, Ashby, Lever, Recruitee, SmartRecruiters; `Source` dispatch and `ingest`, the one fetch → transform → store path |
+| `loker-sources` | Adapters (`fetch` + `transform` each): Himalayas, Jobicy, Remote OK, We Work Remotely, Y Combinator, Workable (search and boards), Greenhouse, Ashby, Lever, Recruitee, SmartRecruiters; `Source` dispatch and `ingest`, the one fetch → transform → store path |
 | `loker` | `App`, the handle every adapter holds; the CLI (`main.rs`) and MCP adapter (`mcp.rs`) |
 
 The v1 contract is committed as JSON Schemas in `schema/v1/` (`loker schema

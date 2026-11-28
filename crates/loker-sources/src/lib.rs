@@ -12,6 +12,7 @@ pub mod smartrecruiters;
 pub mod websearch;
 pub mod weworkremotely;
 pub mod workable;
+pub mod workable_board;
 pub mod yc;
 
 use loker_core::api::{
@@ -52,6 +53,7 @@ pub const SOURCES: &[&str] = &[
     "lever:<site>",
     "recruitee:<board>",
     "smartrecruiters:<company>",
+    "workable:<account>",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -67,6 +69,7 @@ pub enum Source {
     Lever(String),
     Recruitee(String),
     SmartRecruiters(String),
+    WorkableBoard(String),
 }
 
 impl Source {
@@ -97,6 +100,7 @@ impl Source {
             Some(("lever", b)) => Ok(Source::Lever(board(b)?)),
             Some(("recruitee", b)) => Ok(Source::Recruitee(board(b)?)),
             Some(("smartrecruiters", b)) => Ok(Source::SmartRecruiters(board(b)?)),
+            Some(("workable", b)) => Ok(Source::WorkableBoard(board(b)?)),
             Some(_) => Err(bad()),
         }
     }
@@ -114,6 +118,7 @@ impl Source {
             Source::Lever(b) => format!("lever:{}", b.to_lowercase()),
             Source::Recruitee(b) => format!("recruitee:{}", b.to_lowercase()),
             Source::SmartRecruiters(b) => format!("smartrecruiters:{}", b.to_lowercase()),
+            Source::WorkableBoard(b) => format!("workable:{}", b.to_lowercase()),
         }
     }
 
@@ -123,7 +128,8 @@ impl Source {
             | Source::Ashby(_)
             | Source::Lever(_)
             | Source::Recruitee(_)
-            | Source::SmartRecruiters(_) => SourceKind::Employer,
+            | Source::SmartRecruiters(_)
+            | Source::WorkableBoard(_) => SourceKind::Employer,
             _ => SourceKind::Aggregator,
         }
     }
@@ -143,6 +149,10 @@ impl Source {
                 .pointer("/location/country")
                 .and_then(Value::as_str)
                 .and_then(alpha2),
+            Source::WorkableBoard(_) => raw
+                .pointer("/locations/0/countryCode")
+                .and_then(Value::as_str)
+                .and_then(alpha2),
             _ => None,
         }
     }
@@ -159,7 +169,8 @@ impl Source {
             | Source::Ashby(_)
             | Source::Lever(_)
             | Source::Recruitee(_)
-            | Source::SmartRecruiters(_) => false,
+            | Source::SmartRecruiters(_)
+            | Source::WorkableBoard(_) => false,
         }
     }
 
@@ -177,6 +188,7 @@ impl Source {
             | Source::Lever(_)
             | Source::Recruitee(_)
             | Source::SmartRecruiters(_) => Some(raw.get("id").and_then(as_string)),
+            Source::WorkableBoard(_) => Some(raw.get("shortcode").and_then(as_string)),
             _ => None,
         }
     }
@@ -194,6 +206,7 @@ impl Source {
             Source::Lever(_) => "api.lever.co",
             Source::Recruitee(_) => "recruitee.com",
             Source::SmartRecruiters(_) => "api.smartrecruiters.com",
+            Source::WorkableBoard(_) => "apply.workable.com",
         }
     }
 
@@ -222,6 +235,7 @@ impl Source {
                 };
                 smartrecruiters::fetch(client, b, stored).await
             }
+            Source::WorkableBoard(b) => workable_board::fetch(client, b).await,
         }
     }
 
@@ -239,6 +253,7 @@ impl Source {
             Source::Lever(b) => lever::transform(&id, b, raw),
             Source::Recruitee(b) => recruitee::transform(&id, b, raw),
             Source::SmartRecruiters(b) => smartrecruiters::transform(&id, b, raw),
+            Source::WorkableBoard(b) => workable_board::transform(&id, b, raw),
         }
     }
 }
@@ -251,6 +266,7 @@ impl Source {
             Source::Lever(slug) => Board::new(Ats::Lever, slug),
             Source::Recruitee(slug) => Board::new(Ats::Recruitee, slug),
             Source::SmartRecruiters(slug) => Board::new(Ats::SmartRecruiters, slug),
+            Source::WorkableBoard(slug) => Board::new(Ats::Workable, slug),
             _ => None,
         }
     }
@@ -264,6 +280,7 @@ impl From<&Board> for Source {
             Ats::Lever => Source::Lever(b.slug.clone()),
             Ats::Recruitee => Source::Recruitee(b.slug.clone()),
             Ats::SmartRecruiters => Source::SmartRecruiters(b.slug.clone()),
+            Ats::Workable => Source::WorkableBoard(b.slug.clone()),
         }
     }
 }

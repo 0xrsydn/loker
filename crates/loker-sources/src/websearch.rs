@@ -22,6 +22,7 @@ pub fn board_hosts(ats: Ats) -> &'static [&'static str] {
         Ats::Lever => &["jobs.lever.co", "jobs.eu.lever.co"],
         Ats::Recruitee => &["recruitee.com"],
         Ats::SmartRecruiters => &["jobs.smartrecruiters.com", "careers.smartrecruiters.com"],
+        Ats::Workable => &["apply.workable.com"],
     }
 }
 
@@ -32,6 +33,7 @@ fn ats_domain(ats: Ats) -> &'static str {
         Ats::Lever => "lever.co",
         Ats::Recruitee => "recruitee.com",
         Ats::SmartRecruiters => "smartrecruiters.com",
+        Ats::Workable => "workable.com",
     }
 }
 
@@ -154,6 +156,7 @@ pub fn board_path(board: &Board) -> String {
         Ats::Lever => "jobs.lever.co",
         Ats::Recruitee => return format!("{}.recruitee.com", board.slug.to_lowercase()),
         Ats::SmartRecruiters => "jobs.smartrecruiters.com",
+        Ats::Workable => "apply.workable.com",
     };
     format!("{host}/{}", segment(&board.slug))
 }

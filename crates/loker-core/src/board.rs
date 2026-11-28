@@ -15,15 +15,17 @@ pub enum Ats {
     Lever,
     Recruitee,
     SmartRecruiters,
+    Workable,
 }
 
 impl Ats {
-    pub const ALL: [Ats; 5] = [
+    pub const ALL: [Ats; 6] = [
         Ats::Ashby,
         Ats::Greenhouse,
         Ats::Lever,
         Ats::Recruitee,
         Ats::SmartRecruiters,
+        Ats::Workable,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -33,6 +35,7 @@ impl Ats {
             Ats::Lever => "lever",
             Ats::Recruitee => "recruitee",
             Ats::SmartRecruiters => "smartrecruiters",
+            Ats::Workable => "workable",
         }
     }
 
@@ -311,6 +314,17 @@ impl Board {
                 ("v1", "companies") => (Ats::SmartRecruiters, segment(2)?.to_string()),
                 _ => return None,
             },
+            "apply.workable.com" => match segment(0)? {
+                "api" => match (segment(1)?, segment(2)?, segment(3)?) {
+                    ("v1", "widget", "accounts") => (Ats::Workable, segment(4)?.to_lowercase()),
+                    ("v3", "accounts", account) => (Ats::Workable, account.to_lowercase()),
+                    _ => return None,
+                },
+                first => (
+                    Ats::Workable,
+                    page_slug(first, WORKABLE_PATHS)?.to_lowercase(),
+                ),
+            },
             _ => match host.strip_suffix(".recruitee.com") {
                 Some(sub) if !sub.contains('.') && !RECRUITEE_HOSTS.contains(&sub) => {
                     (Ats::Recruitee, sub.to_string())
@@ -421,6 +435,10 @@ const RECRUITEE_HOSTS: &[&str] = &[
 
 const SMARTRECRUITERS_PATHS: &[&str] = &["oneclick-ui", "sr-jobs", "api", "static", "ni"];
 
+const WORKABLE_PATHS: &[&str] = &[
+    "api", "j", "embed", "widget", "static", "assets", "login", "auth", "admin",
+];
+
 const FILE_EXTENSIONS: [&str; 9] = [
     ".txt", ".xml", ".ico", ".js", ".css", ".png", ".svg", ".json", ".html",
 ];
@@ -527,6 +545,27 @@ mod tests {
                 None,
             ),
             ("https://jobs.smartrecruiters.com/", None),
+            (
+                "https://apply.workable.com/huggingface/",
+                Some("workable:huggingface"),
+            ),
+            (
+                "https://apply.workable.com/HuggingFace/j/81B46579FE/apply/",
+                Some("workable:huggingface"),
+            ),
+            (
+                "https://apply.workable.com/api/v1/widget/accounts/HuggingFace?details=true",
+                Some("workable:huggingface"),
+            ),
+            (
+                "https://apply.workable.com/api/v3/accounts/huggingface/jobs",
+                Some("workable:huggingface"),
+            ),
+            ("https://apply.workable.com/j/81B46579FE", None),
+            ("https://apply.workable.com/api/v1/jobs", None),
+            ("https://apply.workable.com/robots.txt", None),
+            ("https://apply.workable.com/", None),
+            ("https://workable.com/huggingface", None),
             ("https://example.com/jobs.lever.co/apryse", None),
             ("https://notjobs.lever.co/apryse", None),
             ("ftp://jobs.lever.co/apryse", None),
@@ -654,11 +693,12 @@ mod tests {
             ("lever:Palantir", "lever:Palantir"),
             ("recruitee:Bunq", "recruitee:bunq"),
             ("smartrecruiters:BoschGroup", "smartrecruiters:boschgroup"),
+            ("workable:HuggingFace", "workable:huggingface"),
         ];
         for (id, key) in cases {
             assert_eq!(Board::from_id(id).unwrap().key(), key, "{id}");
         }
-        assert_eq!(Board::from_id("workable:x"), None);
+        assert_eq!(Board::from_id("nosuchats:x"), None);
         assert_eq!(Board::from_id("ashby: padded"), None);
     }
 }

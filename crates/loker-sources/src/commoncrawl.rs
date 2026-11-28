@@ -14,13 +14,14 @@ const DATA: &str = "https://data.commoncrawl.org";
 const CLUSTER_TIMEOUT: Duration = Duration::from_secs(900);
 const BLOCK_PAUSE: Duration = Duration::from_millis(200);
 
-pub const HOSTS: [&str; 10] = [
+pub const HOSTS: [&str; 11] = [
     "co,lever,eu,jobs)/",
     "co,lever,jobs)/",
     "com,ashbyhq,jobs)/",
     "com,recruitee,",
     "com,smartrecruiters,careers)/",
     "com,smartrecruiters,jobs)/",
+    "com,workable,apply)/",
     "io,greenhouse,boards)/",
     "io,greenhouse,eu,boards)/",
     "io,greenhouse,eu,job-boards)/",
@@ -239,9 +240,17 @@ mod tests {
     fn a_cdx_line_names_its_board_by_the_original_url() {
         let text = "co,example)/ 2026 {\"url\": \"https://example.co/\"}\n\
             co,lever,jobs)/pigment/1 2026 {\"url\": \"https://jobs.lever.co/Pigment/1\", \"status\": \"200\"}\n\
-            io,greenhouse,boards)/robots.txt 2026 {\"url\": \"https://boards.greenhouse.io/robots.txt\"}\n";
+            io,greenhouse,boards)/robots.txt 2026 {\"url\": \"https://boards.greenhouse.io/robots.txt\"}\n\
+            com,workable,apply)/huggingface/j/81B46579FE 2026 {\"url\": \"https://apply.workable.com/HuggingFace/j/81B46579FE/\"}\n";
         let found: Vec<Option<String>> =
             cdx_boards(text).map(|b| b.map(|b| b.to_string())).collect();
-        assert_eq!(found, [Some("lever:Pigment".to_string()), None]);
+        assert_eq!(
+            found,
+            [
+                Some("lever:Pigment".to_string()),
+                None,
+                Some("workable:huggingface".to_string())
+            ]
+        );
     }
 }
