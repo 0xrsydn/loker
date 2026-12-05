@@ -224,6 +224,45 @@ fn places_beat_worldwide_in_a_merge() {
     );
 }
 
+#[tokio::test]
+async fn jobs_merged_by_older_rules_are_merged_again_on_open() {
+    let s = store("remerge").await;
+    let mut canada = job("jobicy", "j1", "Acme", "Dev", Scope::Countries, 0.75);
+    canada.eligibility.countries = vec!["CA".into()];
+    let anywhere = job("weworkremotely", "w1", "Acme", "Dev", Scope::Worldwide, 0.8);
+    ingest(&s, "jobicy", &[canada]).await;
+    ingest(&s, "weworkremotely", &[anywhere]).await;
+    drop(s);
+    let path = std::env::temp_dir()
+        .join(format!("loker-test-{}-remerge", std::process::id()))
+        .join("loker.db");
+    let pool = sqlx::SqlitePool::connect(&format!("sqlite://{}", path.display()))
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE canonical_jobs SET merge_stamp = 0, content_hash = 'older rules',
+           job = json_set(job, '$.eligibility', json((SELECT json_extract(job, '$.eligibility')
+             FROM source_jobs WHERE source_id = 'weworkremotely'))),
+           eligibility = (SELECT json_extract(job, '$.eligibility') FROM source_jobs WHERE source_id = 'weworkremotely'),
+           scope = 'worldwide'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    pool.close().await;
+    let s = loker_core::store::Store::open(&path).await.unwrap();
+    let jobs = s.search("dev", None, 10, 0).await.unwrap();
+    assert_eq!(jobs.len(), 1);
+    assert_eq!(
+        (
+            jobs[0].eligibility.scope(),
+            jobs[0].eligibility.countries.clone()
+        ),
+        (Scope::Countries, vec!["CA".to_string()]),
+        "a job stored by an older merge takes the current rule without a new ingest"
+    );
+}
+
 #[test]
 fn cluster_rules() {
     use loker_core::dedup::{Member, Plan, cluster};

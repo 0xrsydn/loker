@@ -35,12 +35,14 @@ const RULE_SOURCES: [&str; 5] = [
     include_str!("normalize.rs"),
 ];
 
-pub static STAMP: LazyLock<i64> = LazyLock::new(|| {
+pub static STAMP: LazyLock<i64> = LazyLock::new(|| stamp(&RULE_SOURCES));
+
+pub(crate) fn stamp(sources: &[&str]) -> i64 {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    for src in RULE_SOURCES {
+    for src in sources {
         for b in src.bytes() {
             h = (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
         }
     }
     (h >> 1) as i64
-});
+}

@@ -189,6 +189,7 @@ impl Store {
         sqlx::migrate!("./migrations").run(&pool).await?;
         let store = Self { pool };
         store.rebuild_pending().await?;
+        store.merge_pending().await?;
         store.classify_pending().await?;
         store.derive_pending().await?;
         Ok(store)
@@ -233,6 +234,33 @@ impl Store {
             let mut tx = self.pool.begin().await?;
             for ((id, _), c) in pending.iter().zip(&cols) {
                 c.write(&mut tx, id).await?;
+            }
+            tx.commit().await?;
+        }
+    }
+
+    async fn merge_pending(&self) -> anyhow::Result<()> {
+        const CHUNK: i64 = 2000;
+        let stamp = *dedup::STAMP;
+        loop {
+            let pending: Vec<(String, String)> = sqlx::query_as(
+                "SELECT id, last_seen FROM canonical_jobs WHERE merge_stamp < ?1 OR merge_stamp > ?1 LIMIT ?2",
+            )
+            .bind(stamp)
+            .bind(CHUNK)
+            .fetch_all(&self.pool)
+            .await?;
+            if pending.is_empty() {
+                return Ok(());
+            }
+            let mut tx = self.pool.begin().await?;
+            for (id, last_seen) in &pending {
+                rebuild_canonical(&mut tx, id, last_seen).await?;
+                sqlx::query("UPDATE canonical_jobs SET merge_stamp = ? WHERE id = ?")
+                    .bind(stamp)
+                    .bind(id)
+                    .execute(&mut *tx)
+                    .await?;
             }
             tx.commit().await?;
         }
@@ -1041,13 +1069,14 @@ async fn new_canonical(
         id = job_id(&format!("{seed}\n{n}"));
     }
     sqlx::query(
-        "INSERT INTO canonical_jobs (id, job, content_hash, first_seen, last_seen)
-         VALUES (?, ?, '', ?, ?)",
+        "INSERT INTO canonical_jobs (id, job, content_hash, first_seen, last_seen, merge_stamp)
+         VALUES (?, ?, '', ?, ?, ?)",
     )
     .bind(&id)
     .bind(serde_json::to_string(job)?)
     .bind(ts)
     .bind(ts)
+    .bind(*dedup::STAMP)
     .execute(&mut *conn)
     .await?;
     Ok(id)

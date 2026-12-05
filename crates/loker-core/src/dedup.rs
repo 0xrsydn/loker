@@ -1,6 +1,10 @@
 use std::collections::BTreeSet;
+use std::sync::LazyLock;
 
 use crate::model::{NewJob, SourceKind};
+
+pub static STAMP: LazyLock<i64> =
+    LazyLock::new(|| crate::derived::stamp(&[include_str!("dedup.rs")]));
 
 #[derive(Debug, Clone)]
 pub struct Member {

@@ -146,7 +146,13 @@ then by source id; eligibility from a source that names places if any does
 (the narrower statement), then the most confident; pay from the first source
 that states base pay; visa and experience from the first that states them.
 Categories are the union of every listing's, since each is evidence of what
-the job is.
+the job is. An ingest rebuilds a job only when one of its listings changes,
+so each row also carries `merge_stamp`, a hash of `dedup.rs`
+(`dedup::STAMP`); when the store opens, rows merged under another stamp are
+merged again from their stored listings (about 0.5 ms a job). Without it a
+fix to the merge never reached jobs whose listings stayed the same: a job on
+Jobicy ("USA") and We Work Remotely ("Anywhere in the World") kept telling
+everyone yes after the merge learned to prefer the narrower statement.
 
 **Storage.** A canonical job is a row holding its merged job as JSON
 (`canonical_jobs.job`, a `NewJob`), hashed as a whole together with its
