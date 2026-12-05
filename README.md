@@ -207,8 +207,8 @@ loads as a file. Checking those 509 took 113 s: 503 live, 6 empty.
 
 `--from exa` and `--from parallel` ask a web search API for board pages
 instead, which finds the newer, smaller companies a crawl misses. Each
-`--query` asks for up to 100 board pages, a sixth from each ATS (one search
-per ATS), about $0.15 on either when there were five ATSs, so likely a
+`--query` asks for up to 100 board pages, one search per ATS sharing those
+results, about $0.15 on either when there were five ATSs, so likely a
 fifth more with Workable's search (not measured yet); with no `--query` a dozen roles and
 sectors are searched.
 The key comes from `EXA_API_KEY` or `PARALLEL_API_KEY`, and the report

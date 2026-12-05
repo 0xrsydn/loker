@@ -78,6 +78,11 @@ in that database.
 - **Contract changes:** after changing a type in `api.rs` (or anything it
   contains), regenerate with `cargo run -- schema --out schema/v1` and commit
   the diff. A test fails until you do. Keep changes additive within v1.
+- **Lists agents read:** `discover --help` names every ATS (`Ats::ALL`), and
+  the discover schema states `websearch::results_for` and `Ats::ALL.len()`.
+  `every_board_is_named_where_agents_read_it` fails when a list names some
+  boards and not the rest, or when `verify --help` loses its text to the
+  command above it. Ingest's list is `every_source_is_named_in_the_schema_and_the_help`.
 - **Migrations:** add a new numbered file. Never edit one that has shipped;
   sqlx checks their checksums.
 - **Search filters:** a filter runs in SQL over a derived column
