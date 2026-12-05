@@ -129,8 +129,6 @@ enum Command {
         #[command(subcommand)]
         command: Option<RolesCommand>,
     },
-    /// Fetch sources live (storing nothing) and check adapter invariants.
-    /// Exits non-zero if any source fails.
     /// Find company boards (Ashby, Greenhouse, Lever), then ask each new one's ATS whether it exists and has jobs.
     Discover {
         /// `commoncrawl` (Common Crawl's URL index), `exa` or `parallel` (web search; needs EXA_API_KEY or PARALLEL_API_KEY), or a file of board URLs or ids (`ashby:<slug>`), one per line.
@@ -151,6 +149,8 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Fetch sources live (storing nothing) and check adapter invariants.
+    /// Exits non-zero if any source fails.
     Verify {
         /// Sources to check (default: the enabled sources in config.toml, or every source in the store without one).
         sources: Vec<String>,
@@ -218,6 +218,10 @@ async fn main() -> anyhow::Result<()> {
         )
         .with_writer(std::io::stderr)
         .init();
+    #[cfg(unix)]
+    unsafe {
+        libc::signal(libc::SIGPIPE, libc::SIG_DFL);
+    }
     let cli = Cli::parse();
     if let Command::Schema { out } = &cli.command {
         return write_schemas(out.as_deref());
