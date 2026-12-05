@@ -55,6 +55,10 @@
             ${pkgs.python3}/bin/python3 ${self}/lint/comment_ratchet.py --root ${self} --check
             touch $out
           '';
+          source-arms = pkgs.runCommand "loker-source-arms" { } ''
+            ${pkgs.python3}/bin/python3 ${self}/lint/source_arms.py --root ${self} --check
+            touch $out
+          '';
         });
 
       devShells = forAll (pkgs: {
