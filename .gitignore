@@ -8,3 +8,6 @@
 __pycache__/
 eval/**/*.log
 .amp/portals/*
+/.mcp.json
+/.pi/
+/.agents/mcp_config.json
