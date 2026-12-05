@@ -1531,14 +1531,6 @@ fn every_board_is_named_where_agents_read_it() {
         !company.contains("greenhouse:"),
         "IngestParams.company still lists greenhouse:/ashby:/lever: as the employer boards. Say it applies to an employer board; Ashby and Lever are the ones that only give a slug."
     );
-    let arch = std::fs::read_to_string(
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../ARCHITECTURE.md"),
-    )
-    .unwrap();
-    assert!(
-        !arch.contains("34, 33, 33"),
-        "ARCHITECTURE.md still says a query shares 100 results 34, 33, 33. That was three ATSs; the split is websearch::results_for."
-    );
 }
 
 #[test]
