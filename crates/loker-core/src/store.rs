@@ -36,6 +36,13 @@ const SOURCES_OF_LISTING: &str = "SELECT count(DISTINCT o.source_id) FROM source
      JOIN source_jobs o ON o.canonical_job_id = s.canonical_job_id AND +o.status = 'live'
      WHERE s.source_id = ? AND s.source_job_id = ?";
 
+const SOURCE_OVERLAPS: &str =
+    "SELECT a.source_id AS a, b.source_id AS b, count(DISTINCT a.canonical_job_id) AS n
+     FROM source_jobs a JOIN source_jobs b
+       ON a.canonical_job_id = b.canonical_job_id AND a.source_id < b.source_id
+     WHERE a.status = 'live' AND +b.status = 'live'
+     GROUP BY 1, 2 ORDER BY n DESC";
+
 const LISTINGS_OF_KEY: &str =
     "SELECT s.source_id, s.source_job_id, s.canonical_job_id FROM source_jobs s
      JOIN canonical_jobs c ON c.id = s.canonical_job_id
@@ -831,18 +838,12 @@ impl Store {
         })
         .collect();
 
-        let overlaps = sqlx::query(
-            "SELECT a.source_id AS a, b.source_id AS b, count(DISTINCT a.canonical_job_id) AS n
-             FROM source_jobs a JOIN source_jobs b
-               ON a.canonical_job_id = b.canonical_job_id AND a.source_id < b.source_id
-             WHERE a.status = 'live' AND b.status = 'live'
-             GROUP BY 1, 2 ORDER BY n DESC",
-        )
-        .fetch_all(&self.pool)
-        .await?
-        .iter()
-        .map(|r| (r.get("a"), r.get("b"), r.get("n")))
-        .collect();
+        let overlaps = sqlx::query(SOURCE_OVERLAPS)
+            .fetch_all(&self.pool)
+            .await?
+            .iter()
+            .map(|r| (r.get("a"), r.get("b"), r.get("n")))
+            .collect();
 
         let conflicts = sqlx::query(
             "SELECT c.id, c.title, c.company,
@@ -1497,6 +1498,7 @@ mod plans {
             (OUTDATED_LISTINGS, "source_jobs_expiry"),
             (OUTDATED_LISTINGS, "source_jobs_stale"),
             (SOURCES_OF_LISTING, "source_jobs_canonical"),
+            (SOURCE_OVERLAPS, "source_jobs_canonical"),
             (LISTINGS_OF_KEY, "source_jobs_key"),
             (
                 LISTINGS_OF_SOURCE,
