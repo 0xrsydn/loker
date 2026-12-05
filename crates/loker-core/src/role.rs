@@ -539,3 +539,33 @@ impl JobRole {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_role_filter_reads_roles_and_modifiers_and_names_what_it_cannot_read() {
+        for (id, want) in [
+            ("backend", Some(RoleFilter::Role(Role::Backend))),
+            ("engineering", Some(RoleFilter::Role(Role::Engineering))),
+            (
+                "forward_deployed",
+                Some(RoleFilter::Modifier(Modifier::ForwardDeployed)),
+            ),
+            ("bogus", None),
+        ] {
+            let got = serde_json::from_value::<RoleFilter>(serde_json::json!(id));
+            match want {
+                Some(f) => assert_eq!(got.unwrap(), f, "{id}"),
+                None => {
+                    let e = got.unwrap_err().to_string();
+                    assert!(
+                        e.contains("unknown role `bogus`") && e.contains("list_roles"),
+                        "{e}"
+                    );
+                }
+            }
+        }
+    }
+}
