@@ -3,6 +3,7 @@ use std::io::BufRead;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+use loker_core::model::SourceKind;
 use loker_core::store::{Batch, SourceMeta, Store};
 use loker_sources::{Source, job_from_raw};
 use serde_json::Value;
@@ -36,6 +37,10 @@ async fn replay(store: &Store, groups: &[Group]) -> anyhow::Result<(Duration, Du
     let (mut read, mut write, mut jobs) = (Duration::ZERO, Duration::ZERO, 0);
     for g in groups {
         let source = Source::parse(&g.source)?;
+        let board_company = g
+            .company
+            .as_deref()
+            .filter(|_| source.kind() == SourceKind::Employer);
         let start = Instant::now();
         let complete_ids: Option<BTreeSet<String>> = g
             .raw
@@ -46,7 +51,7 @@ async fn replay(store: &Store, groups: &[Group]) -> anyhow::Result<(Duration, Du
         let mut batch = Vec::with_capacity(g.raw.len());
         let mut skipped = 0;
         for item in &g.raw {
-            match job_from_raw(&source, item.clone(), g.company.as_deref(), None) {
+            match job_from_raw(&source, item.clone(), board_company, None) {
                 Ok(job) => batch.push(job),
                 Err(_) => skipped += 1,
             }
