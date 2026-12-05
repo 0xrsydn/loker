@@ -73,6 +73,15 @@ Inside the repo, `.envrc` sets `LOKER_HOME=./.loker-dev`, so development never
 touches real data. Use a scratch `LOKER_HOME` for experiments you don't want
 in that database.
 
+`.mcp.json` (Claude Code), `.pi/mcp.json` (Pi) and `.agents/mcp_config.json`
+(Antigravity, `agy`) start a `loker` MCP server from this checkout with
+`cargo run` on `.loker-dev`, so a reconnect (`/mcp`) rebuilds and serves your
+current code. Approve the server on first start in Claude Code and trust the
+project in Pi. Start `agy` inside the dev shell so `cargo` is on its `PATH`;
+`agy mcp list` shows only global servers, and `agy -p` needs an allow rule
+(`--settings '{"permissions":{"allow":["mcp(loker/*)"]}}'`). Seed an empty
+dev database with `cp eval/role/snapshot.db .loker-dev/loker.db`.
+
 ## Easy to get wrong
 
 - **Contract changes:** after changing a type in `api.rs` (or anything it
