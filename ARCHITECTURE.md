@@ -517,8 +517,9 @@ id, assigned once and never recomputed.
 ## Changing things
 
 **A new source**
-1. A module in `loker-sources` with `fetch` and `transform`, and an arm in each
-   `Source` method.
+1. A module in `loker-sources` with `fetch` and `transform`, and an arm for the
+   new variant in each `Source` match. `lint/source_arms.py` rejects `_` and
+   `matches!(self`, so the new source has to decide; the compiler lists the matches.
 2. Use the shared normalizers; keep source quirks in the adapter.
 3. A route with one sample payload in the e2e stub.
 4. `loker verify <source>` passes against the live source.
