@@ -39,7 +39,7 @@ enum Command {
         /// Only fetch jobs the source says are open to this country (ISO code; himalayas, workable).
         #[arg(long)]
         country: Option<String>,
-        /// Company display name for an employer board (Ashby and Lever only give the slug).
+        /// Company display name for an employer board. Ashby and Lever only give the slug.
         #[arg(long)]
         company: Option<String>,
         /// Every job on this employer board is remote; its locations are where you can be based.
@@ -129,9 +129,7 @@ enum Command {
         #[command(subcommand)]
         command: Option<RolesCommand>,
     },
-    /// Fetch sources live (storing nothing) and check adapter invariants.
-    /// Exits non-zero if any source fails.
-    /// Find company boards (Ashby, Greenhouse, Lever), then ask each new one's ATS whether it exists and has jobs.
+    /// Find company boards (Ashby, Greenhouse, Lever, Recruitee, SmartRecruiters, Workable), then ask each new one's ATS whether it exists and has jobs.
     Discover {
         /// `commoncrawl` (Common Crawl's URL index), `exa` or `parallel` (web search; needs EXA_API_KEY or PARALLEL_API_KEY), or a file of board URLs or ids (`ashby:<slug>`), one per line.
         #[arg(long, default_value = "commoncrawl")]
@@ -142,7 +140,7 @@ enum Command {
         /// Read a crawl, or send a search query, again although an earlier run did.
         #[arg(long)]
         again: bool,
-        /// With exa or parallel: a search, repeatable; up to 100 results each, a third per ATS, about $0.10 (default: a dozen roles and sectors).
+        /// With exa or parallel: a search, repeatable; one search per ATS, sharing 100 results, about $0.10 (default: a dozen roles and sectors).
         #[arg(long = "query")]
         queries: Vec<String>,
         /// Check at most this many unchecked boards (default: all; 0 checks none).
@@ -151,6 +149,8 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Fetch sources live (storing nothing) and check adapter invariants.
+    /// It exits non-zero if any source fails.
     Verify {
         /// Sources to check (default: the enabled sources in config.toml, or every source in the store without one).
         sources: Vec<String>,

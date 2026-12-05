@@ -1443,6 +1443,96 @@ fn every_source_is_named_in_the_schema_and_the_help() {
     );
 }
 
+fn command_help(args: &[&str]) -> String {
+    let help = Command::new(env!("CARGO_BIN_EXE_loker"))
+        .args(args)
+        .output()
+        .unwrap();
+    String::from_utf8(help.stdout).unwrap()
+}
+
+fn schema_str(file: &str, path: &[&str]) -> String {
+    let schemas = loker::contract_schemas();
+    let (_, schema) = schemas
+        .iter()
+        .find(|(name, _)| *name == file)
+        .unwrap_or_else(|| panic!("{file} schema"));
+    let mut cur = schema;
+    for key in path {
+        cur = &cur[*key];
+    }
+    cur.as_str()
+        .unwrap_or_else(|| panic!("{file} {} is not a string", path.join(".")))
+        .to_string()
+}
+
+#[test]
+fn every_board_is_named_where_agents_read_it() {
+    let discover = command_help(&["discover", "--help"]);
+    let verify = command_help(&["verify", "--help"]);
+    assert!(
+        verify.to_lowercase().contains("adapter invariants"),
+        "verify --help lost its description. The doc comment sits on the command above it; put it back on Verify."
+    );
+    assert!(
+        !discover.to_lowercase().contains("adapter invariants"),
+        "discover --help is carrying verify's description. A doc comment attaches to the next command."
+    );
+    let names: Vec<_> = loker_core::board::Ats::ALL
+        .iter()
+        .map(|a| a.as_str())
+        .collect();
+    let missing: Vec<_> = names
+        .iter()
+        .copied()
+        .filter(|n| !discover.to_lowercase().contains(n))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "discover --help skips {missing:?}. Name every ATS in Ats::ALL. This list already went stale at Ashby, Greenhouse and Lever."
+    );
+    assert!(
+        !discover.to_lowercase().contains("a third"),
+        "discover --help still says a third per ATS. Say one search per ATS; the share is websearch::results_for."
+    );
+
+    let queries = schema_str(
+        "discover_params.json",
+        &["properties", "queries", "description"],
+    );
+    for ats in loker_core::board::Ats::ALL {
+        let n = loker_sources::websearch::results_for(ats);
+        let needle = format!("{n} {}", ats.as_str());
+        assert!(
+            queries.to_lowercase().contains(&needle),
+            "DiscoverParams.queries must say `{needle}` (websearch::results_for). Do not hardcode the old 34/33/33 split."
+        );
+    }
+    let excluded = schema_str(
+        "discover_report.json",
+        &[
+            "$defs",
+            "SearchTally",
+            "properties",
+            "excluded",
+            "description",
+        ],
+    );
+    let searches = format!("{} searches", loker_core::board::Ats::ALL.len());
+    assert!(
+        excluded.contains(&searches),
+        "SearchTally.excluded must say `{searches}` (Ats::ALL.len()), not an old count such as three."
+    );
+    let company = schema_str(
+        "ingest_params.json",
+        &["properties", "company", "description"],
+    );
+    assert!(
+        !company.contains("greenhouse:"),
+        "IngestParams.company still lists greenhouse:/ashby:/lever: as the employer boards. Say it applies to an employer board; Ashby and Lever are the ones that only give a slug."
+    );
+}
+
 #[test]
 fn config_drives_ingest_all_and_verify() {
     let stub = stub();

@@ -488,8 +488,8 @@ Combinator's 429.
   failure. A block's sort key (SURT) is lower-cased, so the board comes from
   each record's `url`, which keeps Lever's case. A crawl is read once
   (`discovery_runs`).
-- **Exa and Parallel** (board finders; `websearch.rs`): three POSTs per
-  query, one per ATS, sharing 100 results (34, 33, 33), each limited to that
+- **Exa and Parallel** (board finders; `websearch.rs`): one POST per
+  ATS per query, sharing 100 results (`websearch::results_for`), each limited to that
   ATS's hosts (Exa takes the board hostnames; Parallel takes the apex
   domain, which matches its subdomains, and
   answered 402 when measured, so only its stubbed shape is tested). Each
