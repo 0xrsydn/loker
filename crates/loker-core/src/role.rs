@@ -509,11 +509,24 @@ pub struct JobRole {
 }
 
 /// One entry of a role filter: an id at any level, or a modifier.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
 #[serde(untagged)]
 pub enum RoleFilter {
     Role(Role),
     Modifier(Modifier),
+}
+
+impl<'de> Deserialize<'de> for RoleFilter {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let id = String::deserialize(d)?;
+        let value = serde_json::Value::String(id.clone());
+        serde_json::from_value(value.clone())
+            .map(RoleFilter::Role)
+            .or_else(|_| serde_json::from_value(value).map(RoleFilter::Modifier))
+            .map_err(|_| {
+                serde::de::Error::custom(format!("unknown role `{id}` (see `list_roles`)"))
+            })
+    }
 }
 
 impl JobRole {

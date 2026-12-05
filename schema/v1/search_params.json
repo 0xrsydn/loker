@@ -169,7 +169,7 @@
       ]
     },
     "limit": {
-      "description": "Maximum results, default 20, at most 100.",
+      "description": "Maximum results, default 20, from 1 to 100.",
       "format": "uint32",
       "minimum": 0,
       "type": [

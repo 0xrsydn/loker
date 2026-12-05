@@ -60,7 +60,7 @@ pub struct SearchParams {
     pub country: Option<String>,
     /// Viewer's UTC offset in hours (7, -5, 5.5). Used with `country`.
     pub tz: Option<f64>,
-    /// Maximum results, default 20, at most 100.
+    /// Maximum results, default 20, from 1 to 100.
     pub limit: Option<u32>,
     /// Skip this many results (for the next page, pass the previous `nextOffset`).
     pub offset: Option<u32>,
