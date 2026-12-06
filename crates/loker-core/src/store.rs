@@ -53,6 +53,17 @@ const LISTINGS_OF_SOURCE: &str =
     "SELECT source_job_id, canonical_job_id, company_key, title_key FROM source_jobs
      WHERE source_id = ? AND status = 'live'";
 
+const DERIVE_PENDING: &str =
+    "SELECT id, job FROM canonical_jobs WHERE derived_stamp < ?1 OR derived_stamp > ?1 LIMIT ?2";
+
+const MERGE_PENDING: &str =
+    "SELECT id, last_seen FROM canonical_jobs WHERE merge_stamp < ?1 OR merge_stamp > ?1 LIMIT ?2";
+
+const CLASSIFY_PENDING: &str =
+    "SELECT id, job FROM canonical_jobs WHERE role_stamp < ?1 OR role_stamp > ?1";
+
+const REBUILD_PENDING: &str = "SELECT id, last_seen FROM canonical_jobs WHERE content_hash = ''";
+
 macro_rules! sources_col {
     () => {
         "(SELECT json_group_array(json_object('source', s.source_id, 'url', s.source_url))
@@ -206,13 +217,11 @@ impl Store {
         const CHUNK: i64 = 4000;
         let stamp = *derived::STAMP;
         loop {
-            let pending: Vec<(String, String)> =
-                sqlx::query_as("SELECT id, job FROM canonical_jobs WHERE derived_stamp < ?1 OR derived_stamp > ?1 LIMIT ?2",
-                )
+            let pending: Vec<(String, String)> = sqlx::query_as(DERIVE_PENDING)
                 .bind(stamp)
                 .bind(CHUNK)
-                    .fetch_all(&self.pool)
-                    .await?;
+                .fetch_all(&self.pool)
+                .await?;
             if pending.is_empty() {
                 return Ok(());
             }
@@ -250,13 +259,11 @@ impl Store {
         const CHUNK: i64 = 2000;
         let stamp = *dedup::STAMP;
         loop {
-            let pending: Vec<(String, String)> = sqlx::query_as(
-                "SELECT id, last_seen FROM canonical_jobs WHERE merge_stamp < ?1 OR merge_stamp > ?1 LIMIT ?2",
-            )
-            .bind(stamp)
-            .bind(CHUNK)
-            .fetch_all(&self.pool)
-            .await?;
+            let pending: Vec<(String, String)> = sqlx::query_as(MERGE_PENDING)
+                .bind(stamp)
+                .bind(CHUNK)
+                .fetch_all(&self.pool)
+                .await?;
             if pending.is_empty() {
                 return Ok(());
             }
@@ -274,12 +281,10 @@ impl Store {
     }
 
     async fn classify_pending(&self) -> anyhow::Result<()> {
-        let pending: Vec<(String, String)> = sqlx::query_as(
-            "SELECT id, job FROM canonical_jobs WHERE role_stamp < ?1 OR role_stamp > ?1",
-        )
-        .bind(classify::STAMP)
-        .fetch_all(&self.pool)
-        .await?;
+        let pending: Vec<(String, String)> = sqlx::query_as(CLASSIFY_PENDING)
+            .bind(classify::STAMP)
+            .fetch_all(&self.pool)
+            .await?;
         if pending.is_empty() {
             return Ok(());
         }
@@ -300,10 +305,9 @@ impl Store {
     /// Rebuild every canonical job a migration left with an empty hash (0005
     /// assembles its JSON from the old columns), keeping its `last_seen`.
     async fn rebuild_pending(&self) -> anyhow::Result<()> {
-        let pending: Vec<(String, String)> =
-            sqlx::query_as("SELECT id, last_seen FROM canonical_jobs WHERE content_hash = ''")
-                .fetch_all(&self.pool)
-                .await?;
+        let pending: Vec<(String, String)> = sqlx::query_as(REBUILD_PENDING)
+            .fetch_all(&self.pool)
+            .await?;
         if pending.is_empty() {
             return Ok(());
         }
@@ -1504,6 +1508,10 @@ mod plans {
                 LISTINGS_OF_SOURCE,
                 "source_jobs_live (status=? AND source_id=?)",
             ),
+            (DERIVE_PENDING, "canonical_jobs_derived_stamp"),
+            (MERGE_PENDING, "canonical_jobs_merge_stamp"),
+            (CLASSIFY_PENDING, "canonical_jobs_role_stamp"),
+            (REBUILD_PENDING, "canonical_jobs_unbuilt"),
         ] {
             let plan: Vec<String> =
                 sqlx::raw_sql(sqlx::AssertSqlSafe(format!("EXPLAIN QUERY PLAN {sql}")))
@@ -1515,7 +1523,11 @@ mod plans {
                     .collect();
             assert!(
                 plan.iter().any(|l| l.contains(index))
-                    && !plan.iter().any(|l| l.starts_with("SCAN")),
+                    && !plan.iter().any(|l| {
+                        l.starts_with("SCAN")
+                            && !(index == "canonical_jobs_unbuilt"
+                                && l.contains("USING INDEX canonical_jobs_unbuilt"))
+                    }),
                 "{sql}\n{plan:#?}"
             );
         }
