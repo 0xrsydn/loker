@@ -326,30 +326,6 @@ fn viewer(country: Option<&str>, tz: Option<f64>) -> Result<Option<Viewer>> {
         .transpose()
 }
 
-fn role_ids(filters: &[RoleFilter]) -> Result<String> {
-    let ids: Vec<Role> = Role::ALL
-        .iter()
-        .copied()
-        .filter(|r| {
-            filters
-                .iter()
-                .any(|f| matches!(*f, RoleFilter::Role(want) if r.within(want)))
-        })
-        .collect();
-    Ok(serde_json::to_string(&ids).map_err(anyhow::Error::from)?)
-}
-
-fn modifier_ids(filters: &[RoleFilter]) -> Result<String> {
-    let ids: Vec<Modifier> = filters
-        .iter()
-        .filter_map(|f| match *f {
-            RoleFilter::Modifier(m) => Some(m),
-            RoleFilter::Role(_) => None,
-        })
-        .collect();
-    Ok(serde_json::to_string(&ids).map_err(anyhow::Error::from)?)
-}
-
 pub async fn search_jobs(store: &Store, p: SearchParams) -> Result<SearchResult> {
     let limit = p.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
     let viewer = viewer(p.country.as_deref(), p.tz)?;
@@ -385,12 +361,7 @@ pub async fn search_jobs(store: &Store, p: SearchParams) -> Result<SearchResult>
             .transpose()
             .map_err(anyhow::Error::from)?,
         max_years: p.experience_years.map(i64::from),
-        roles: (!p.role.is_empty())
-            .then(|| role_ids(&p.role))
-            .transpose()?,
-        modifiers: (!p.role.is_empty())
-            .then(|| modifier_ids(&p.role))
-            .transpose()?,
+        role_mask: (!p.role.is_empty()).then(|| RoleFilter::mask(&p.role)),
     };
     let (total, full, page, verdicts) = match &viewer {
         None => {

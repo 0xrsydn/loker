@@ -132,7 +132,35 @@ fn filters() {
         (&["sales", "ai"], true),
     ];
     for (names, want) in cases {
-        assert_eq!(fde_ai.matches(&parse(names)), *want, "{names:?}");
+        let filters = parse(names);
+        assert_eq!(fde_ai.matches(&filters), *want, "{names:?}");
+        assert_eq!(
+            fde_ai.bits() & RoleFilter::mask(&filters) != 0,
+            *want,
+            "{names:?}"
+        );
     }
+    let every_filter = Role::ALL
+        .iter()
+        .map(|&r| RoleFilter::Role(r))
+        .chain(Modifier::ALL.iter().map(|&m| RoleFilter::Modifier(m)));
+    for &primary in Role::ALL {
+        for &modifier in Modifier::ALL {
+            let job = JobRole {
+                primary,
+                secondary: vec![Role::Sales],
+                modifiers: vec![modifier],
+                ..fde_ai.clone()
+            };
+            for f in every_filter.clone() {
+                assert_eq!(
+                    job.bits() & RoleFilter::mask(&[f]) != 0,
+                    job.matches(&[f]),
+                    "{primary:?} {modifier:?} {f:?}"
+                );
+            }
+        }
+    }
+    assert_eq!(RoleFilter::mask(&[]), 0);
     assert!(serde_json::from_value::<RoleFilter>(serde_json::json!("no_such_role")).is_err());
 }

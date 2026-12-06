@@ -16,6 +16,7 @@ use crate::dedup::{self, Linked, Member, Plan};
 use crate::derived;
 use crate::model::{IngestStats, Job, JobSource, NewJob, SourceKind};
 use crate::normalize::{company_key, title_key};
+use crate::role::JobRole;
 
 #[derive(Clone)]
 pub struct Store {
@@ -67,6 +68,21 @@ const LISTINGS_OF_CANONICALS: &str =
 const CLASSIFY_PENDING: &str =
     "SELECT id, job FROM canonical_jobs WHERE role_stamp < ?1 OR role_stamp > ?1";
 
+const ROLE_BITS_PENDING: &str =
+    "SELECT id, role FROM canonical_jobs WHERE role IS NOT NULL AND role_bits = 0";
+
+const LAST_RUNS: &str = "SELECT r.* FROM ingestion_runs r
+     JOIN (SELECT max(id) AS id FROM ingestion_runs GROUP BY source_id) m ON m.id = r.id
+     ORDER BY r.source_id";
+
+const LISTING_OF_ID: &str = "SELECT canonical_job_id, content_hash, company_key, title_key, status
+     FROM source_jobs WHERE source_id = ? AND source_job_id = ?";
+
+const DATED_LISTING_OF_ID: &str =
+    "SELECT canonical_job_id, content_hash, company_key, title_key, status,
+            json_extract(job, '$.postedAt') AS posted_at
+     FROM source_jobs WHERE source_id = ? AND source_job_id = ?";
+
 const REBUILD_PENDING: &str = "SELECT id, last_seen FROM canonical_jobs WHERE content_hash = ''";
 const SCOPE_COUNTS: &str = "SELECT scope, count(*) AS n FROM canonical_jobs WHERE status = 'active' GROUP BY scope ORDER BY n DESC";
 
@@ -88,12 +104,7 @@ macro_rules! search_filters {
           AND (?4 IS NULL OR julianday(c.posted) >= julianday(?4))
           AND (?5 IS NULL OR c.seniority IN (SELECT value FROM json_each(?5)))
           AND (?6 IS NULL OR c.min_years IS NULL OR c.min_years <= ?6)
-          AND (?7 IS NULL
-               OR json_extract(c.role, '$.primary') IN (SELECT value FROM json_each(?7))
-               OR EXISTS (SELECT 1 FROM json_each(c.role, '$.secondary')
-                          WHERE value IN (SELECT value FROM json_each(?7)))
-               OR EXISTS (SELECT 1 FROM json_each(c.role, '$.modifiers')
-                          WHERE value IN (SELECT value FROM json_each(?8))))"
+          AND (?7 IS NULL OR (c.role_bits & ?7) <> 0)"
     };
 }
 
@@ -117,15 +128,15 @@ macro_rules! fts_all_words {
 
 macro_rules! fts_order {
     () => {
-        " ORDER BY CASE WHEN ?9 THEN 0 ELSE all_words END DESC,
-                   CASE WHEN ?10 THEN c.posted END DESC,
+        " ORDER BY CASE WHEN ?8 THEN 0 ELSE all_words END DESC,
+                   CASE WHEN ?9 THEN c.posted END DESC,
                    bm25(jobs_fts, 1.0, 5.0, 1.0, 1.0), c.id"
     };
 }
 
 macro_rules! fts_order_all_words {
     () => {
-        " ORDER BY CASE WHEN ?10 THEN c.posted END DESC,
+        " ORDER BY CASE WHEN ?9 THEN c.posted END DESC,
                    bm25(jobs_fts, 1.0, 5.0, 1.0, 1.0), c.id"
     };
 }
@@ -159,8 +170,7 @@ pub struct SearchFilter {
     pub posted_after: Option<String>,
     pub seniority: Option<String>,
     pub max_years: Option<i64>,
-    pub roles: Option<String>,
-    pub modifiers: Option<String>,
+    pub role_mask: Option<i64>,
 }
 
 pub struct Candidate {
@@ -188,8 +198,7 @@ impl SearchFilter {
             .bind(self.posted_after.as_deref())
             .bind(self.seniority.as_deref())
             .bind(self.max_years)
-            .bind(self.roles.as_deref())
-            .bind(self.modifiers.as_deref())
+            .bind(self.role_mask)
     }
 }
 
@@ -229,6 +238,7 @@ impl Store {
         store.rebuild_pending().await?;
         store.merge_pending().await?;
         store.classify_pending().await?;
+        store.role_bits_pending().await?;
         store.derive_pending().await?;
         Ok(store)
     }
@@ -379,7 +389,7 @@ impl Store {
                     MergeAction::Rewrite(r) => {
                         sqlx::query(
                             "UPDATE canonical_jobs SET job = ?, content_hash = ?, last_seen = ?, status = ?,
-                               closed_at = ?, role = ?, role_stamp = ?, eligibility = ?, scope = ?, posted = ?,
+                               closed_at = ?, role = ?, role_bits = ?, role_stamp = ?, eligibility = ?, scope = ?, posted = ?,
                                seniority = ?, visa = ?, experience = ?, min_years = ?, derived_stamp = ?,
                                merge_stamp = ?
                              WHERE id = ?",
@@ -390,6 +400,7 @@ impl Store {
                         .bind(r.status)
                         .bind(&r.closed_at)
                         .bind(&r.role)
+                        .bind(r.role_bits)
                         .bind(classify::STAMP)
                         .bind(&r.derived.eligibility)
                         .bind(&r.derived.scope)
@@ -453,10 +464,33 @@ impl Store {
         }
         let mut tx = self.pool.begin().await?;
         for (id, job) in pending {
-            let role = role_json(&mut tx, &serde_json::from_str(&job)?).await?;
-            sqlx::query("UPDATE canonical_jobs SET role = ?, role_stamp = ? WHERE id = ?")
-                .bind(role)
-                .bind(classify::STAMP)
+            let (role, role_bits) = role_of(&mut tx, &serde_json::from_str(&job)?).await?;
+            sqlx::query(
+                "UPDATE canonical_jobs SET role = ?, role_bits = ?, role_stamp = ? WHERE id = ?",
+            )
+            .bind(role)
+            .bind(role_bits)
+            .bind(classify::STAMP)
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
+    async fn role_bits_pending(&self) -> anyhow::Result<()> {
+        let pending: Vec<(String, String)> = sqlx::query_as(ROLE_BITS_PENDING)
+            .fetch_all(&self.pool)
+            .await?;
+        if pending.is_empty() {
+            return Ok(());
+        }
+        let mut tx = self.pool.begin().await?;
+        for (id, role) in pending {
+            let role: JobRole = serde_json::from_str(&role)?;
+            sqlx::query("UPDATE canonical_jobs SET role_bits = ? WHERE id = ?")
+                .bind(role.bits())
                 .bind(id)
                 .execute(&mut *tx)
                 .await?;
@@ -518,11 +552,11 @@ impl Store {
         for mut job in jobs {
             job.source_id = source.id.clone();
             let key = (company_key(&job.company), title_key(&job.title));
-            let existing = sqlx::query(
-                "SELECT canonical_job_id, content_hash, company_key, title_key, status,
-                        json_extract(job, '$.postedAt') AS posted_at
-                 FROM source_jobs WHERE source_id = ? AND source_job_id = ?",
-            )
+            let existing = sqlx::query(if source.dated_by_age {
+                DATED_LISTING_OF_ID
+            } else {
+                LISTING_OF_ID
+            })
             .bind(&source.id)
             .bind(&job.source_job_id)
             .fetch_optional(&mut *tx)
@@ -823,7 +857,7 @@ impl Store {
                 fts_from!(),
                 search_filters!(),
                 fts_order!(),
-                " LIMIT ?11 OFFSET ?12"
+                " LIMIT ?10 OFFSET ?11"
             )
         } else {
             concat!(
@@ -831,7 +865,7 @@ impl Store {
                 list_from!(),
                 search_filters!(),
                 list_order!(),
-                " LIMIT ?11 OFFSET ?12"
+                " LIMIT ?10 OFFSET ?11"
             )
         };
         f.bind(sqlx::query(sql), &fts)
@@ -861,7 +895,7 @@ impl Store {
             fts_from_all_words!(),
             search_filters!(),
             fts_order_all_words!(),
-            " LIMIT ?11 OFFSET ?12"
+            " LIMIT ?10 OFFSET ?11"
         );
         Ok(f.bind(sqlx::query(sql), &fts)
             .bind(f.any_word)
@@ -958,12 +992,11 @@ impl Store {
         for (id, job, old) in jobs {
             let parsed: NewJob = serde_json::from_str(&job)?;
             let key = classify::answer_key(&parsed);
-            let role = classify::classify_with(&parsed, cached.get(&key))
-                .map(|r| serde_json::to_string(&r))
-                .transpose()?;
+            let (role, role_bits) = role_cols(classify::classify_with(&parsed, cached.get(&key)))?;
             if role != old {
-                sqlx::query("UPDATE canonical_jobs SET role = ? WHERE id = ?")
+                sqlx::query("UPDATE canonical_jobs SET role = ?, role_bits = ? WHERE id = ?")
                     .bind(&role)
+                    .bind(role_bits)
                     .bind(&id)
                     .execute(&mut *tx)
                     .await?;
@@ -1141,31 +1174,27 @@ impl Store {
     }
 
     async fn last_runs(&self) -> anyhow::Result<Vec<RunRow>> {
-        Ok(sqlx::query(
-            "SELECT r.* FROM ingestion_runs r
-             WHERE r.id = (SELECT max(id) FROM ingestion_runs WHERE source_id = r.source_id)
-             ORDER BY r.source_id",
-        )
-        .fetch_all(&self.pool)
-        .await?
-        .iter()
-        .map(|r| RunRow {
-            source: r.get("source_id"),
-            at: r.get("started_at"),
-            status: r.get("status"),
-            error: r.get("error"),
-            fetched: r.get("jobs_fetched"),
-            new: r.get("jobs_new"),
-            updated: r.get("jobs_updated"),
-            unchanged: r.get("jobs_unchanged"),
-            merged: r.get("jobs_merged"),
-            ambiguous: r.get("jobs_ambiguous"),
-            skipped: r.get("jobs_skipped"),
-            closed: r.get("jobs_closed"),
-            reopened: r.get("jobs_reopened"),
-            held: r.get("jobs_held"),
-        })
-        .collect())
+        Ok(sqlx::query(LAST_RUNS)
+            .fetch_all(&self.pool)
+            .await?
+            .iter()
+            .map(|r| RunRow {
+                source: r.get("source_id"),
+                at: r.get("started_at"),
+                status: r.get("status"),
+                error: r.get("error"),
+                fetched: r.get("jobs_fetched"),
+                new: r.get("jobs_new"),
+                updated: r.get("jobs_updated"),
+                unchanged: r.get("jobs_unchanged"),
+                merged: r.get("jobs_merged"),
+                ambiguous: r.get("jobs_ambiguous"),
+                skipped: r.get("jobs_skipped"),
+                closed: r.get("jobs_closed"),
+                reopened: r.get("jobs_reopened"),
+                held: r.get("jobs_held"),
+            })
+            .collect())
     }
 }
 
@@ -1382,9 +1411,10 @@ async fn rebuild_canonical(conn: &mut SqliteConnection, cid: &str, ts: &str) -> 
         return Ok(());
     }
     let closed_at = (!active).then(|| closed_at.unwrap_or_else(|| ts.to_string()));
+    let (role, role_bits) = role_of(&mut *conn, &m).await?;
     sqlx::query(
         "UPDATE canonical_jobs SET job = ?, content_hash = ?, last_seen = ?, status = ?, closed_at = ?,
-           role = ?, role_stamp = ?
+           role = ?, role_bits = ?, role_stamp = ?
          WHERE id = ?",
     )
     .bind(&job)
@@ -1392,7 +1422,8 @@ async fn rebuild_canonical(conn: &mut SqliteConnection, cid: &str, ts: &str) -> 
     .bind(ts)
     .bind(status)
     .bind(&closed_at)
-    .bind(role_json(&mut *conn, &m).await?)
+    .bind(role)
+    .bind(role_bits)
     .bind(classify::STAMP)
     .bind(cid)
     .execute(&mut *conn)
@@ -1434,7 +1465,10 @@ async fn drop_fts(conn: &mut SqliteConnection, cid: &str) -> anyhow::Result<Opti
     Ok(rowid)
 }
 
-async fn role_json(conn: &mut SqliteConnection, job: &NewJob) -> anyhow::Result<Option<String>> {
+async fn role_of(
+    conn: &mut SqliteConnection,
+    job: &NewJob,
+) -> anyhow::Result<(Option<String>, i64)> {
     let answer: Option<String> =
         sqlx::query_scalar("SELECT answer FROM role_answers WHERE key = ?")
             .bind(classify::answer_key(job))
@@ -1442,9 +1476,14 @@ async fn role_json(conn: &mut SqliteConnection, job: &NewJob) -> anyhow::Result<
             .await?;
     let answer: Option<classify::RoleAnswer> =
         answer.map(|a| serde_json::from_str(&a)).transpose()?;
-    Ok(classify::classify_with(job, answer.as_ref())
-        .map(|r| serde_json::to_string(&r))
-        .transpose()?)
+    role_cols(classify::classify_with(job, answer.as_ref()))
+}
+
+fn role_cols(role: Option<JobRole>) -> anyhow::Result<(Option<String>, i64)> {
+    Ok((
+        role.as_ref().map(serde_json::to_string).transpose()?,
+        role.as_ref().map_or(0, JobRole::bits),
+    ))
 }
 
 fn plain<T: serde::Serialize>(value: &T) -> anyhow::Result<String> {
@@ -1484,6 +1523,7 @@ struct RewrittenJob {
     status: &'static str,
     closed_at: Option<String>,
     role: Option<String>,
+    role_bits: i64,
     derived: DerivedCols,
     fts_rowid: Option<i64>,
     title: String,
@@ -1528,9 +1568,10 @@ fn plan_merge(
         return Ok(MergeAction::StampOnly(p.id.clone()));
     }
     let closed_at = (!active).then(|| p.closed_at.clone().unwrap_or_else(|| p.last_seen.clone()));
-    let role = classify::classify_with(&m, roles.get(&classify::answer_key(&m)))
-        .map(|r| serde_json::to_string(&r))
-        .transpose()?;
+    let (role, role_bits) = role_cols(classify::classify_with(
+        &m,
+        roles.get(&classify::answer_key(&m)),
+    ))?;
     let derived = DerivedCols::of(&m)?;
     Ok(MergeAction::Rewrite(Box::new(RewrittenJob {
         id: p.id.clone(),
@@ -1540,6 +1581,7 @@ fn plan_merge(
         status,
         closed_at,
         role,
+        role_bits,
         derived,
         fts_rowid: p.fts_rowid,
         title: m.title,
@@ -1855,8 +1897,19 @@ mod plans {
             (LISTINGS_OF_CANONICALS, "source_jobs_canonical"),
             (CLASSIFY_PENDING, "canonical_jobs_role_stamp"),
             (REBUILD_PENDING, "canonical_jobs_unbuilt"),
+            (ROLE_BITS_PENDING, "canonical_jobs_role_bits_unbuilt"),
             (SCOPE_COUNTS, "COVERING INDEX canonical_jobs_listing"),
+            (LAST_RUNS, "COVERING INDEX ingestion_runs_source"),
+            (
+                LISTING_OF_ID,
+                "sqlite_autoindex_source_jobs_1 (source_id=? AND source_job_id=?)",
+            ),
+            (
+                DATED_LISTING_OF_ID,
+                "sqlite_autoindex_source_jobs_1 (source_id=? AND source_job_id=?)",
+            ),
         ] {
+            let partial_index_scan = format!("USING INDEX {index}");
             let plan: Vec<String> =
                 sqlx::raw_sql(sqlx::AssertSqlSafe(format!("EXPLAIN QUERY PLAN {sql}")))
                     .fetch_all(&store.pool)
@@ -1870,8 +1923,13 @@ mod plans {
                     && !plan.iter().any(|l| {
                         l.starts_with("SCAN")
                             && !l.starts_with("SCAN json_each VIRTUAL TABLE")
-                            && !(index == "canonical_jobs_unbuilt"
-                                && l.contains("USING INDEX canonical_jobs_unbuilt"))
+                            && !(matches!(
+                                index,
+                                "canonical_jobs_unbuilt" | "canonical_jobs_role_bits_unbuilt"
+                            ) && l.contains(&partial_index_scan))
+                            && !(sql == LAST_RUNS
+                                && (l == "SCAN m"
+                                    || l.contains("USING COVERING INDEX ingestion_runs_source")))
                     }),
                 "{sql}\n{plan:#?}"
             );

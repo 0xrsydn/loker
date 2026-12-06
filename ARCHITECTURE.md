@@ -539,7 +539,10 @@ not code.
 Ids are stable: once data uses one it is never renamed, reused or given a new
 meaning; labels and definitions may change, and clients must accept ids they
 don't know. Bump `role::VERSION` and note the change here.
-- Add: a `Role` variant, its `info()`, its place in `Role::ALL`.
+- Add: a `Role` variant, its `info()`, and append it to the end of `Role::ALL`
+  (bit positions in `canonical_jobs.role_bits` follow `Role::ALL` and
+  `Modifier::ALL` order; never reorder without bumping `classify::RULES`, and
+  63 bits total are available).
 - Split: new narrower roles with the old id in their `also_in`, so filters on
   the old id still find them.
 - Move: change `home` and `also_in`; the id stays.

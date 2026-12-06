@@ -445,7 +445,17 @@ impl Role {
     pub fn is_broader_than(self, other: Role) -> bool {
         self != other && other.within(self)
     }
+
+    pub fn bit(self) -> i64 {
+        let at = Role::ALL
+            .iter()
+            .position(|&r| r == self)
+            .expect("every role is in Role::ALL");
+        1i64 << at
+    }
 }
+
+const _: () = assert!(Role::ALL.len() + Modifier::ALL.len() <= 63);
 
 /// How a job is done, whatever its role.
 #[derive(
@@ -461,6 +471,14 @@ pub enum Modifier {
 
 impl Modifier {
     pub const ALL: &[Modifier] = &[Modifier::ForwardDeployed, Modifier::Founding];
+
+    pub fn bit(self) -> i64 {
+        let at = Modifier::ALL
+            .iter()
+            .position(|&m| m == self)
+            .expect("every modifier is in Modifier::ALL");
+        1i64 << (Role::ALL.len() + at)
+    }
 
     pub fn definition(self) -> &'static str {
         match self {
@@ -537,6 +555,29 @@ impl JobRole {
             }
             RoleFilter::Modifier(m) => self.modifiers.contains(&m),
         })
+    }
+
+    pub fn bits(&self) -> i64 {
+        std::iter::once(self.primary)
+            .chain(self.secondary.iter().copied())
+            .map(Role::bit)
+            .chain(self.modifiers.iter().map(|m| m.bit()))
+            .fold(0, |acc, b| acc | b)
+    }
+}
+
+impl RoleFilter {
+    pub fn mask(filters: &[RoleFilter]) -> i64 {
+        filters
+            .iter()
+            .map(|f| match *f {
+                RoleFilter::Role(want) => Role::ALL
+                    .iter()
+                    .filter(|r| r.within(want))
+                    .fold(0, |acc, r| acc | r.bit()),
+                RoleFilter::Modifier(m) => m.bit(),
+            })
+            .fold(0, |acc, b| acc | b)
     }
 }
 
