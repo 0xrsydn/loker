@@ -859,8 +859,13 @@ async fn post_json(
     timeout: Duration,
 ) -> anyhow::Result<Value> {
     const ATTEMPTS: u32 = 3;
+    let host = reqwest::Url::parse(url)
+        .ok()
+        .and_then(|u| u.host_str().map(String::from))
+        .unwrap_or_default();
     let mut attempt = 1;
     loop {
+        wait_out_cooldown(&host).await;
         let sent = client
             .post(url)
             .header(header, value)
@@ -868,11 +873,23 @@ async fn post_json(
             .timeout(timeout)
             .send()
             .await;
+        let backoff = Duration::from_secs(2u64.pow(attempt));
         let retry = match sent {
             Ok(r) if r.status().is_success() => return Ok(r.json().await?),
-            Ok(r) if r.status().as_u16() == 429 || r.status().is_server_error() => {
-                format!("HTTP {}", r.status())
+            Ok(r) if slowed_down(r.status()) => {
+                let status = r.status();
+                let wait = retry_after(r.headers())
+                    .unwrap_or(backoff)
+                    .min(MAX_COOLDOWN);
+                if attempt < ATTEMPTS {
+                    tracing::warn!(%url, attempt, "the host asked us to slow down; pausing it for {wait:?}");
+                    cool_down(&host, wait);
+                    attempt += 1;
+                    continue;
+                }
+                format!("HTTP {status}")
             }
+            Ok(r) if r.status().is_server_error() => format!("HTTP {}", r.status()),
             Ok(r) => {
                 let status = r.status();
                 let text = r.text().await.unwrap_or_default();
@@ -887,7 +904,7 @@ async fn post_json(
         if attempt == ATTEMPTS {
             anyhow::bail!("{retry} after {attempt} attempts");
         }
-        tokio::time::sleep(Duration::from_secs(2u64.pow(attempt))).await;
+        tokio::time::sleep(backoff).await;
         attempt += 1;
     }
 }

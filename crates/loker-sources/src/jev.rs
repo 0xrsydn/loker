@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use loker_core::api::{CONTRACT_VERSION, RoleEnrichReport};
 use loker_core::classify::{self, RoleAnswer};
@@ -7,7 +7,9 @@ use serde_json::{Value, json};
 
 use crate::HttpClient;
 
-const PARALLEL: usize = 8;
+const PARALLEL: usize = 16;
+const FLUSH_EVERY: usize = 64;
+const FLUSH_INTERVAL: Duration = Duration::from_secs(15);
 const TIMEOUT: Duration = Duration::from_secs(60);
 
 pub async fn enrich_roles(
@@ -25,38 +27,50 @@ pub async fn enrich_roles(
         asked: todo.len() as u32,
         ..Default::default()
     };
-    let mut answers = Vec::new();
-    for chunk in todo.chunks(PARALLEL) {
-        let mut set = tokio::task::JoinSet::new();
-        for (cache_key, state) in chunk.iter().cloned() {
-            let (client, model, key, question) = (
-                client.clone(),
-                model.to_string(),
-                key.to_string(),
-                question.clone(),
-            );
-            set.spawn(async move {
-                let r = ask(&client, &model, &key, &state, &question).await;
-                (cache_key, r)
-            });
+    let mut pending = todo.into_iter();
+    let mut in_flight = tokio::task::JoinSet::new();
+    let spawn_one = |set: &mut tokio::task::JoinSet<_>, (cache_key, state): (String, Value)| {
+        let (client, model, key, question) = (
+            client.clone(),
+            model.to_string(),
+            key.to_string(),
+            question.clone(),
+        );
+        set.spawn(async move {
+            let r = ask(&client, &model, &key, &state, &question).await;
+            (cache_key, r)
+        });
+    };
+    for item in pending.by_ref().take(PARALLEL) {
+        spawn_one(&mut in_flight, item);
+    }
+    let mut buffered = Vec::new();
+    let mut last_flush = Instant::now();
+    while let Some(done) = in_flight.join_next().await {
+        if let Some(item) = pending.next() {
+            spawn_one(&mut in_flight, item);
         }
-        while let Some(done) = set.join_next().await {
-            match done? {
-                (cache_key, Ok((answer, cost))) => {
-                    report.answered += 1;
-                    report.cost_usd += cost;
-                    answers.push((cache_key, answer));
+        match done? {
+            (cache_key, Ok((answer, cost))) => {
+                report.answered += 1;
+                report.cost_usd += cost;
+                buffered.push((cache_key, answer));
+                if buffered.len() >= FLUSH_EVERY || last_flush.elapsed() >= FLUSH_INTERVAL {
+                    store.save_role_answers(&buffered).await?;
+                    buffered.clear();
+                    last_flush = Instant::now();
                 }
-                (_, Err(e)) => {
-                    report.failed += 1;
-                    if report.errors.len() < 5 {
-                        report.errors.push(format!("{e:#}"));
-                    }
+            }
+            (_, Err(e)) => {
+                report.failed += 1;
+                if report.errors.len() < 5 {
+                    report.errors.push(format!("{e:#}"));
                 }
             }
         }
     }
-    report.reclassified = store.put_role_answers(&answers).await?;
+    store.save_role_answers(&buffered).await?;
+    report.reclassified = store.reclassify_active_roles().await?;
     Ok(report)
 }
 

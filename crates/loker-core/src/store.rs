@@ -725,10 +725,13 @@ impl Store {
         Ok(out)
     }
 
-    pub async fn put_role_answers(
+    pub async fn save_role_answers(
         &self,
         answers: &[(String, classify::RoleAnswer)],
-    ) -> anyhow::Result<u32> {
+    ) -> anyhow::Result<()> {
+        if answers.is_empty() {
+            return Ok(());
+        }
         let mut tx = self.pool.begin().await?;
         let ts = now();
         for (key, a) in answers {
@@ -742,13 +745,30 @@ impl Store {
             .execute(&mut *tx)
             .await?;
         }
+        tx.commit().await?;
+        Ok(())
+    }
+
+    pub async fn reclassify_active_roles(&self) -> anyhow::Result<u32> {
+        let mut tx = self.pool.begin().await?;
+        let cached: HashMap<String, classify::RoleAnswer> =
+            sqlx::query_as::<_, (String, String)>("SELECT key, answer FROM role_answers")
+                .fetch_all(&mut *tx)
+                .await?
+                .into_iter()
+                .map(|(k, a)| Ok((k, serde_json::from_str(&a)?)))
+                .collect::<anyhow::Result<_>>()?;
         let jobs: Vec<(String, String, Option<String>)> =
             sqlx::query_as("SELECT id, job, role FROM canonical_jobs WHERE status = 'active'")
                 .fetch_all(&mut *tx)
                 .await?;
         let mut changed = 0;
         for (id, job, old) in jobs {
-            let role = role_json(&mut tx, &serde_json::from_str(&job)?).await?;
+            let parsed: NewJob = serde_json::from_str(&job)?;
+            let key = classify::answer_key(&parsed);
+            let role = classify::classify_with(&parsed, cached.get(&key))
+                .map(|r| serde_json::to_string(&r))
+                .transpose()?;
             if role != old {
                 sqlx::query("UPDATE canonical_jobs SET role = ? WHERE id = ?")
                     .bind(&role)
@@ -760,6 +780,14 @@ impl Store {
         }
         tx.commit().await?;
         Ok(changed)
+    }
+
+    pub async fn put_role_answers(
+        &self,
+        answers: &[(String, classify::RoleAnswer)],
+    ) -> anyhow::Result<u32> {
+        self.save_role_answers(answers).await?;
+        self.reclassify_active_roles().await
     }
 
     pub async fn get(&self, ids: &[String]) -> anyhow::Result<Vec<Job>> {
