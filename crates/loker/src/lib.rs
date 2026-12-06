@@ -2,6 +2,7 @@ pub mod mcp;
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use loker_core::api::{
     self, CONTRACT_VERSION, DiscoverParams, DiscoverReport, DoctorReport, Error, GetJobsParams,
@@ -18,7 +19,7 @@ use loker_sources::HttpClient;
 pub struct App {
     home: PathBuf,
     store: Store,
-    http: HttpClient,
+    http: OnceLock<HttpClient>,
 }
 
 impl App {
@@ -26,7 +27,7 @@ impl App {
         Ok(Self {
             home: home.to_path_buf(),
             store: Store::open(&db_path(home)).await?,
-            http: loker_sources::http_client()?,
+            http: OnceLock::new(),
         })
     }
 
@@ -51,7 +52,7 @@ impl App {
     }
 
     pub async fn ingest(&self, p: IngestParams) -> api::Result<IngestStats> {
-        loker_sources::ingest(&self.store, &self.http, p).await
+        loker_sources::ingest(&self.store, self.http()?, p).await
     }
 
     pub async fn ingest_all(&self) -> api::Result<IngestAllReport> {
@@ -63,7 +64,7 @@ impl App {
         if config.discovery.ingest {
             sources.extend(self.discovered_boards(&config).await?);
         }
-        let mut report = loker_sources::ingest_all(&self.store, &self.http, sources).await?;
+        let mut report = loker_sources::ingest_all(&self.store, self.http()?, sources).await?;
         report.notice = notice;
         if let Some(jev) = config.providers.jev.as_ref().filter(|j| j.enabled) {
             report.roles = Some(match self.enrich_with(&jev.model, usize::MAX).await {
@@ -99,7 +100,7 @@ impl App {
             .ok()
             .filter(|k| !k.is_empty())
             .ok_or_else(|| Error::Invalid("OPENROUTER_API_KEY is not set".into()))?;
-        loker_sources::jev::enrich_roles(&self.store, &self.http, model, &key, limit)
+        loker_sources::jev::enrich_roles(&self.store, self.http()?, model, &key, limit)
             .await
             .map_err(Error::Internal)
     }
@@ -131,7 +132,7 @@ impl App {
                 .map(plain)
                 .collect()
         };
-        loker_sources::verify(&self.http, targets).await
+        loker_sources::verify(self.http()?, targets).await
     }
 
     async fn discovered_boards(&self, config: &Config) -> api::Result<Vec<IngestParams>> {
@@ -155,7 +156,7 @@ impl App {
     }
 
     pub async fn discover(&self, p: DiscoverParams) -> api::Result<DiscoverReport> {
-        loker_sources::discover::discover(&self.store, &self.http, p).await
+        loker_sources::discover::discover(&self.store, self.http()?, p).await
     }
 
     pub fn config_check(&self) -> api::Result<Option<Vec<config::SourceStatus>>> {
@@ -175,8 +176,16 @@ impl App {
         }
         let config = config.ok().flatten().unwrap_or_else(config::starter);
         let targets = config.enabled().flat_map(|s| s.params()).collect();
-        let verified = loker_sources::verify(&self.http, targets).await?;
+        let verified = loker_sources::verify(self.http()?, targets).await?;
         Ok(report.extend(api::live_checks(&verified)))
+    }
+
+    fn http(&self) -> api::Result<&HttpClient> {
+        if let Some(client) = self.http.get() {
+            return Ok(client);
+        }
+        let client = loker_sources::http_client()?;
+        Ok(self.http.get_or_init(|| client))
     }
 
     pub fn config(&self) -> api::Result<Option<Config>> {
