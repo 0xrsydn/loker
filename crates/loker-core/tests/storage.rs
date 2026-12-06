@@ -52,7 +52,7 @@ async fn every_json_path_the_sql_reads_resolves() {
     let stats = api::stats(&s).await.unwrap();
     assert_eq!(
         stats.by_scope[0].scope, "countries",
-        "generated column `remote_scope` ('$.eligibility.scope')"
+        "derived column `scope` (Eligibility::scope)"
     );
     assert_eq!(
         s.search("", Some("ID"), 10, 0).await.unwrap().len(),

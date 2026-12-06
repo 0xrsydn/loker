@@ -287,6 +287,80 @@ async fn newest_orders_by_date_after_jobs_with_every_word() {
 }
 
 #[tokio::test]
+async fn pages_inside_the_full_matches_read_the_same_from_the_and_query() {
+    let s = store("and-fast-path").await;
+    let titles = ["Rust Engineer", "Rust Developer", "Platform Engineer"];
+    let texts = [
+        "Rust services.",
+        "Engineer the Rust engine. Rust everywhere.",
+        "Some backend work.",
+    ];
+    let jobs: Vec<_> = (0..36)
+        .map(|i| {
+            let mut j = job(
+                "jobicy",
+                &format!("j{i}"),
+                &format!("Co{i}"),
+                titles[i % 3],
+                Scope::Worldwide,
+                0.8,
+            );
+            j.description_md = Some(texts[i / 3 % 3].into());
+            j.posted_at = (i % 4 != 0).then(|| days((i % 5) as i64));
+            j
+        })
+        .collect();
+    ingest(&s, "jobicy", &jobs).await;
+
+    for sort in [Sort::Relevance, Sort::Newest] {
+        let filter = loker_core::store::SearchFilter {
+            q: "rust engineer".into(),
+            newest: sort == Sort::Newest,
+            ..Default::default()
+        };
+        let (total, full) = s.search_count(&filter).await.unwrap();
+        let every = s.search_page(&filter, 100, 0).await.unwrap();
+        assert_eq!(every.len() as u32, total);
+        assert!(0 < full && full < total, "{full} of {total}");
+
+        for limit in 1..=full {
+            for offset in 0..=full - limit {
+                let fast = s
+                    .search_page_all_words(&filter, limit, offset)
+                    .await
+                    .unwrap();
+                assert_eq!(
+                    fast,
+                    s.search_page(&filter, limit, offset).await.unwrap(),
+                    "{sort:?} limit {limit} offset {offset}"
+                );
+                assert!(fast.iter().all(|(_, partial)| !partial));
+            }
+        }
+
+        for limit in [1, 2, 5, 7, total] {
+            let mut paged = Vec::new();
+            for offset in (0..total + limit).step_by(limit as usize) {
+                let p = SearchParams {
+                    q: filter.q.clone(),
+                    sort,
+                    limit: Some(limit),
+                    offset: Some(offset),
+                    ..Default::default()
+                };
+                let r = search_jobs(&s, p).await.unwrap();
+                assert_eq!((r.total, r.full_matches), (total, full));
+                paged.extend(r.jobs.into_iter().map(|h| match h {
+                    Hit::Full(h) => (h.job.id, h.partial),
+                    _ => unreachable!(),
+                }));
+            }
+            assert_eq!(paged, every, "{sort:?} limit {limit}");
+        }
+    }
+}
+
+#[tokio::test]
 async fn experience_filter_keeps_jobs_that_state_no_years() {
     let s = store("experience").await;
     let mut jobs = Vec::new();

@@ -14,7 +14,7 @@ use crate::board::{Ats, Board, BoardCheck, BoardStatus};
 use crate::classify;
 use crate::dedup::{self, Linked, Member, Plan};
 use crate::derived;
-use crate::model::{Eligibility, IngestStats, Job, JobSource, NewJob, SourceKind};
+use crate::model::{IngestStats, Job, JobSource, NewJob, SourceKind};
 use crate::normalize::{company_key, title_key};
 
 #[derive(Clone)]
@@ -68,6 +68,7 @@ const CLASSIFY_PENDING: &str =
     "SELECT id, job FROM canonical_jobs WHERE role_stamp < ?1 OR role_stamp > ?1";
 
 const REBUILD_PENDING: &str = "SELECT id, last_seen FROM canonical_jobs WHERE content_hash = ''";
+const SCOPE_COUNTS: &str = "SELECT scope, count(*) AS n FROM canonical_jobs WHERE status = 'active' GROUP BY scope ORDER BY n DESC";
 
 macro_rules! sources_col {
     () => {
@@ -102,6 +103,12 @@ macro_rules! fts_from {
     };
 }
 
+macro_rules! fts_from_all_words {
+    () => {
+        " FROM jobs_fts JOIN canonical_jobs c ON c.fts_rowid = jobs_fts.rowid WHERE jobs_fts MATCH ?2"
+    };
+}
+
 macro_rules! fts_all_words {
     () => {
         "(jobs_fts.rowid IN (SELECT rowid FROM jobs_fts WHERE jobs_fts MATCH ?2))"
@@ -112,6 +119,13 @@ macro_rules! fts_order {
     () => {
         " ORDER BY CASE WHEN ?9 THEN 0 ELSE all_words END DESC,
                    CASE WHEN ?10 THEN c.posted END DESC,
+                   bm25(jobs_fts, 1.0, 5.0, 1.0, 1.0), c.id"
+    };
+}
+
+macro_rules! fts_order_all_words {
+    () => {
+        " ORDER BY CASE WHEN ?10 THEN c.posted END DESC,
                    bm25(jobs_fts, 1.0, 5.0, 1.0, 1.0), c.id"
     };
 }
@@ -152,7 +166,7 @@ pub struct SearchFilter {
 pub struct Candidate {
     pub id: String,
     pub partial: bool,
-    pub eligibility: Eligibility,
+    pub eligibility: String,
 }
 
 type SqliteQuery<'q> = sqlx::query::Query<'q, sqlx::Sqlite, sqlx::sqlite::SqliteArguments>;
@@ -204,7 +218,8 @@ impl Store {
             .create_if_missing(true)
             .journal_mode(SqliteJournalMode::Wal)
             .busy_timeout(Duration::from_secs(5))
-            .foreign_keys(true);
+            .foreign_keys(true)
+            .pragma("cache_size", "-65536");
         let pool = SqlitePoolOptions::new()
             .max_connections(1)
             .connect_with(opts)
@@ -787,7 +802,7 @@ impl Store {
                 Ok(Candidate {
                     id: r.get("id"),
                     partial: !r.get::<bool, _>("all_words"),
-                    eligibility: serde_json::from_str(&r.get::<String, _>("eligibility"))?,
+                    eligibility: r.get("eligibility"),
                 })
             })
             .collect()
@@ -829,6 +844,35 @@ impl Store {
             .iter()
             .map(|r| Ok((r.get("id"), !r.try_get::<bool, _>("all_words")?)))
             .collect()
+    }
+
+    pub async fn search_page_all_words(
+        &self,
+        f: &SearchFilter,
+        limit: u32,
+        offset: u32,
+    ) -> anyhow::Result<Vec<(String, bool)>> {
+        let fts = f.fts();
+        if fts.is_none() {
+            return self.search_page(f, limit, offset).await;
+        }
+        let sql = concat!(
+            "SELECT c.id",
+            fts_from_all_words!(),
+            search_filters!(),
+            fts_order_all_words!(),
+            " LIMIT ?11 OFFSET ?12"
+        );
+        Ok(f.bind(sqlx::query(sql), &fts)
+            .bind(f.any_word)
+            .bind(f.newest)
+            .bind(limit)
+            .bind(offset)
+            .fetch_all(&self.pool)
+            .await?
+            .iter()
+            .map(|r| (r.get("id"), false))
+            .collect())
     }
 
     pub async fn get_in_order(&self, ids: &[String]) -> anyhow::Result<Vec<Option<Job>>> {
@@ -968,14 +1012,10 @@ impl Store {
     }
 
     pub async fn counts(&self) -> anyhow::Result<Vec<(String, i64)>> {
-        let rows = sqlx::query(
-            "SELECT remote_scope, count(*) AS n FROM canonical_jobs WHERE status = 'active' GROUP BY remote_scope ORDER BY n DESC",
-        )
-        .fetch_all(&self.pool)
-        .await?;
+        let rows = sqlx::query(SCOPE_COUNTS).fetch_all(&self.pool).await?;
         Ok(rows
             .iter()
-            .map(|r| (r.get::<String, _>("remote_scope"), r.get::<i64, _>("n")))
+            .map(|r| (r.get::<String, _>("scope"), r.get::<i64, _>("n")))
             .collect())
     }
 
@@ -1815,6 +1855,7 @@ mod plans {
             (LISTINGS_OF_CANONICALS, "source_jobs_canonical"),
             (CLASSIFY_PENDING, "canonical_jobs_role_stamp"),
             (REBUILD_PENDING, "canonical_jobs_unbuilt"),
+            (SCOPE_COUNTS, "COVERING INDEX canonical_jobs_listing"),
         ] {
             let plan: Vec<String> =
                 sqlx::raw_sql(sqlx::AssertSqlSafe(format!("EXPLAIN QUERY PLAN {sql}")))

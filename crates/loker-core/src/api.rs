@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 use std::fmt;
 
 use schemars::JsonSchema;
@@ -7,7 +9,7 @@ use chrono::{DateTime, Utc};
 
 use crate::board::BoardStatus;
 use crate::country;
-use crate::model::{Job, Scope, Seniority, Sponsorship};
+use crate::model::{Eligibility, Job, Scope, Seniority, Sponsorship};
 use crate::role::{self, Modifier, Role, RoleFilter};
 use crate::store::{SearchFilter, Store};
 use crate::verdict::{Verdict, VerdictKind, Viewer, eligible_for};
@@ -393,9 +395,14 @@ pub async fn search_jobs(store: &Store, p: SearchParams) -> Result<SearchResult>
     let (total, full, page, verdicts) = match &viewer {
         None => {
             let (total, full) = store.search_count(&filter).await?;
-            let page: Vec<(String, Option<Verdict>, bool)> = store
-                .search_page(&filter, limit, offset)
-                .await?
+            let rows = if offset >= total {
+                Vec::new()
+            } else if !filter.any_word && full >= offset.saturating_add(limit) {
+                store.search_page_all_words(&filter, limit, offset).await?
+            } else {
+                store.search_page(&filter, limit, offset).await?
+            };
+            let page: Vec<(String, Option<Verdict>, bool)> = rows
                 .into_iter()
                 .map(|(id, partial)| (id, None, partial))
                 .collect();
@@ -405,8 +412,16 @@ pub async fn search_jobs(store: &Store, p: SearchParams) -> Result<SearchResult>
             let (mut total, mut full) = (0u32, 0u32);
             let mut page = Vec::new();
             let mut verdicts = VerdictCounts::default();
+            let mut by_eligibility: HashMap<String, Verdict> = HashMap::new();
             for c in store.search_candidates(&filter).await? {
-                let verdict = eligible_for(&c.eligibility, viewer);
+                let verdict = match by_eligibility.entry(c.eligibility) {
+                    Entry::Occupied(known) => known.into_mut(),
+                    Entry::Vacant(new) => {
+                        let eligibility: Eligibility =
+                            serde_json::from_str(new.key()).map_err(anyhow::Error::from)?;
+                        new.insert(eligible_for(&eligibility, viewer))
+                    }
+                };
                 verdicts.add(verdict.kind);
                 if verdict.kind > worst {
                     continue;
@@ -414,7 +429,7 @@ pub async fn search_jobs(store: &Store, p: SearchParams) -> Result<SearchResult>
                 total += 1;
                 full += u32::from(!c.partial);
                 if total > offset && page.len() < limit as usize {
-                    page.push((c.id, Some(verdict), c.partial));
+                    page.push((c.id, Some(verdict.clone()), c.partial));
                 }
             }
             (total, full, page, Some(verdicts))
