@@ -70,7 +70,9 @@ pub async fn enrich_roles(
         }
     }
     store.save_role_answers(&buffered).await?;
-    report.reclassified = store.reclassify_active_roles().await?;
+    if report.answered > 0 {
+        report.reclassified = store.reclassify_active_roles().await?;
+    }
     Ok(report)
 }
 

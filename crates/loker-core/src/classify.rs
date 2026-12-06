@@ -19,22 +19,21 @@ pub struct RoleAnswer {
 }
 
 pub fn model_state(job: &NewJob) -> serde_json::Value {
-    let description: String = job
-        .description_md
-        .as_deref()
-        .unwrap_or("")
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .chars()
-        .take(800)
-        .collect();
+    let description = collapsed_prefix(job.description_md.as_deref().unwrap_or(""), 800);
     serde_json::json!({
         "title": job.title,
         "company": job.company,
         "category": job.category.as_deref().unwrap_or(""),
         "description": description,
     })
+}
+
+fn collapsed_prefix(text: &str, limit: usize) -> String {
+    text.split_whitespace()
+        .enumerate()
+        .flat_map(|(i, word)| (i > 0).then_some(' ').into_iter().chain(word.chars()))
+        .take(limit)
+        .collect()
 }
 
 pub fn answer_key(job: &NewJob) -> String {
@@ -1005,4 +1004,49 @@ fn words(text: &str) -> String {
         .filter(|w| !w.is_empty())
         .collect();
     format!(" {} ", ws.join(" "))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::collapsed_prefix;
+
+    #[test]
+    fn collapsed_prefix_matches_join_then_take() {
+        let a799 = "a".repeat(799);
+        let a800 = "a".repeat(800);
+        let wide = "é".repeat(400);
+        let inputs = [
+            String::new(),
+            " ".into(),
+            "  \t\n ".into(),
+            "one".into(),
+            "  lead and trail  ".into(),
+            "many\t\n  spaces\u{3000}\u{a0}here".into(),
+            a799.clone(),
+            a800.clone(),
+            format!("{a799} b"),
+            format!("{a799}  b c"),
+            format!("{a800} b"),
+            format!(" {a800}  "),
+            format!("{wide} {wide} {wide}"),
+            "日本語 の 説明 ".repeat(300),
+            "x ".repeat(1000),
+        ];
+        for input in inputs {
+            for limit in [0, 1, 799, 800, 801] {
+                let reference: String = input
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ")
+                    .chars()
+                    .take(limit)
+                    .collect();
+                assert_eq!(
+                    collapsed_prefix(&input, limit),
+                    reference,
+                    "{input:?} {limit}"
+                );
+            }
+        }
+    }
 }
