@@ -410,13 +410,13 @@ impl HostTurns {
     }
 }
 
-struct Paced<R> {
+pub(crate) struct Paced<R> {
     tasks: JoinSet<R>,
     position: HashMap<Id, usize>,
 }
 
 impl<R: Send + 'static> Paced<R> {
-    fn start<T, Fut>(
+    pub(crate) fn start<T, Fut>(
         items: Vec<T>,
         host: impl Fn(&T) -> &'static str,
         work: impl Fn(T) -> Fut,
@@ -442,7 +442,7 @@ impl<R: Send + 'static> Paced<R> {
         Self { tasks, position }
     }
 
-    async fn next(&mut self) -> Option<(usize, std::result::Result<R, JoinError>)> {
+    pub(crate) async fn next(&mut self) -> Option<(usize, std::result::Result<R, JoinError>)> {
         Some(match self.tasks.join_next_with_id().await? {
             Ok((id, done)) => (self.position[&id], Ok(done)),
             Err(e) => (self.position[&e.id()], Err(e)),

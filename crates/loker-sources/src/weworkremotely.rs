@@ -25,10 +25,33 @@ const CATEGORIES: &[&str] = &[
 
 pub async fn fetch(client: &HttpClient) -> anyhow::Result<Vec<Value>> {
     let base = "https://weworkremotely.com";
-    let mut items = parse(&get_text(client, &crate::url(base, ALL)).await?)?;
-    for slug in CATEGORIES {
-        let path = format!("/categories/{slug}.rss");
-        match get_text(client, &crate::url(base, &path)).await {
+    let mut paths = Vec::with_capacity(1 + CATEGORIES.len());
+    paths.push(ALL.to_string());
+    paths.extend(
+        CATEGORIES
+            .iter()
+            .map(|slug| format!("/categories/{slug}.rss")),
+    );
+    let mut fetched: Vec<Option<anyhow::Result<String>>> = (0..paths.len()).map(|_| None).collect();
+    let mut paced = crate::Paced::start(
+        paths.clone(),
+        |_| "weworkremotely.com",
+        |path| {
+            let client = client.clone();
+            async move { get_text(&client, &crate::url(base, &path)).await }
+        },
+    );
+    while let Some((i, done)) = paced.next().await {
+        fetched[i] = Some(match done {
+            Ok(res) => res,
+            Err(e) => Err(anyhow::anyhow!("task failed: {e}")),
+        });
+    }
+    let mut results = fetched.into_iter().zip(paths);
+    let (all, _) = results.next().expect("all-jobs feed");
+    let mut items = parse(&all.expect("all-jobs result")?)?;
+    for (res, path) in results {
+        match res.expect("category result") {
             Ok(xml) => items.extend(parse(&xml)?),
             Err(e) => tracing::warn!(%path, "skipping a category feed: {e:#}"),
         }
