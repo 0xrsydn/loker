@@ -57,7 +57,12 @@ const DERIVE_PENDING: &str =
     "SELECT id, job FROM canonical_jobs WHERE derived_stamp < ?1 OR derived_stamp > ?1 LIMIT ?2";
 
 const MERGE_PENDING: &str =
-    "SELECT id, last_seen FROM canonical_jobs WHERE merge_stamp < ?1 OR merge_stamp > ?1 LIMIT ?2";
+    "SELECT id, last_seen, content_hash, closed_at, fts_rowid FROM canonical_jobs
+     WHERE merge_stamp < ?1 OR merge_stamp > ?1 LIMIT ?2";
+
+const LISTINGS_OF_CANONICALS: &str =
+    "SELECT canonical_job_id, source_kind, source_id, source_job_id, job, status
+     FROM source_jobs WHERE canonical_job_id IN (SELECT value FROM json_each(?1))";
 
 const CLASSIFY_PENDING: &str =
     "SELECT id, job FROM canonical_jobs WHERE role_stamp < ?1 OR role_stamp > ?1";
@@ -258,23 +263,166 @@ impl Store {
     async fn merge_pending(&self) -> anyhow::Result<()> {
         const CHUNK: i64 = 2000;
         let stamp = *dedup::STAMP;
+        let mut cached_roles: Option<HashMap<String, classify::RoleAnswer>> = None;
         loop {
-            let pending: Vec<(String, String)> = sqlx::query_as(MERGE_PENDING)
-                .bind(stamp)
-                .bind(CHUNK)
-                .fetch_all(&self.pool)
-                .await?;
+            let pending: Vec<PendingMerge> = sqlx::query_as::<
+                _,
+                (String, String, String, Option<String>, Option<i64>),
+            >(MERGE_PENDING)
+            .bind(stamp)
+            .bind(CHUNK)
+            .fetch_all(&self.pool)
+            .await?
+            .into_iter()
+            .map(
+                |(id, last_seen, content_hash, closed_at, fts_rowid)| PendingMerge {
+                    id,
+                    last_seen,
+                    content_hash,
+                    closed_at,
+                    fts_rowid,
+                },
+            )
+            .collect();
             if pending.is_empty() {
                 return Ok(());
             }
-            let mut tx = self.pool.begin().await?;
-            for (id, last_seen) in &pending {
-                rebuild_canonical(&mut tx, id, last_seen).await?;
-                sqlx::query("UPDATE canonical_jobs SET merge_stamp = ? WHERE id = ?")
-                    .bind(stamp)
-                    .bind(id)
-                    .execute(&mut *tx)
+            if cached_roles.is_none() {
+                cached_roles = Some(
+                    sqlx::query_as::<_, (String, String)>("SELECT key, answer FROM role_answers")
+                        .fetch_all(&self.pool)
+                        .await?
+                        .into_iter()
+                        .map(|(k, a)| Ok((k, serde_json::from_str(&a)?)))
+                        .collect::<anyhow::Result<_>>()?,
+                );
+            }
+            let roles = cached_roles.as_ref().expect("role cache loaded");
+            let ids: Vec<&str> = pending.iter().map(|p| p.id.as_str()).collect();
+            let raw_rows: Vec<(String, String, String, String, Option<String>, String)> =
+                sqlx::query_as(LISTINGS_OF_CANONICALS)
+                    .bind(serde_json::to_string(&ids)?)
+                    .fetch_all(&self.pool)
                     .await?;
+            let mut by_canonical: HashMap<String, Vec<RawListing>> =
+                HashMap::with_capacity(pending.len());
+            for (cid, kind, source_id, source_job_id, job, status) in raw_rows {
+                by_canonical.entry(cid).or_default().push(RawListing {
+                    kind,
+                    source_id,
+                    source_job_id,
+                    job,
+                    status,
+                });
+            }
+            let work: Vec<(PendingMerge, Vec<RawListing>)> = pending
+                .into_iter()
+                .map(|p| {
+                    let listings = by_canonical.remove(&p.id).unwrap_or_default();
+                    (p, listings)
+                })
+                .collect();
+            let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+            let per = work.len().div_ceil(threads);
+            let actions: Vec<MergeAction> = std::thread::scope(|scope| {
+                let handles: Vec<_> = work
+                    .chunks(per)
+                    .map(|chunk| {
+                        scope.spawn(move || {
+                            chunk
+                                .iter()
+                                .map(|(p, listings)| plan_merge(p, listings, roles))
+                                .collect::<anyhow::Result<Vec<_>>>()
+                        })
+                    })
+                    .collect();
+                handles
+                    .into_iter()
+                    .map(|h| h.join().expect("merging panicked"))
+                    .collect::<anyhow::Result<Vec<Vec<_>>>>()
+            })?
+            .into_iter()
+            .flatten()
+            .collect();
+            let mut tx = self.pool.begin().await?;
+            let mut unchanged: Vec<String> = Vec::new();
+            for action in actions {
+                match action {
+                    MergeAction::StampOnly(id) => unchanged.push(id),
+                    MergeAction::Delete { id, fts_rowid } => {
+                        if let Some(r) = fts_rowid {
+                            sqlx::query("DELETE FROM jobs_fts WHERE rowid = ?")
+                                .bind(r)
+                                .execute(&mut *tx)
+                                .await?;
+                        }
+                        sqlx::query("DELETE FROM canonical_jobs WHERE id = ?")
+                            .bind(&id)
+                            .execute(&mut *tx)
+                            .await?;
+                    }
+                    MergeAction::Rewrite(r) => {
+                        sqlx::query(
+                            "UPDATE canonical_jobs SET job = ?, content_hash = ?, last_seen = ?, status = ?,
+                               closed_at = ?, role = ?, role_stamp = ?, eligibility = ?, scope = ?, posted = ?,
+                               seniority = ?, visa = ?, experience = ?, min_years = ?, derived_stamp = ?,
+                               merge_stamp = ?
+                             WHERE id = ?",
+                        )
+                        .bind(&r.job)
+                        .bind(&r.hash)
+                        .bind(&r.last_seen)
+                        .bind(r.status)
+                        .bind(&r.closed_at)
+                        .bind(&r.role)
+                        .bind(classify::STAMP)
+                        .bind(&r.derived.eligibility)
+                        .bind(&r.derived.scope)
+                        .bind(&r.derived.posted)
+                        .bind(&r.derived.seniority)
+                        .bind(&r.derived.visa)
+                        .bind(&r.derived.experience)
+                        .bind(r.derived.min_years)
+                        .bind(*derived::STAMP)
+                        .bind(stamp)
+                        .bind(&r.id)
+                        .execute(&mut *tx)
+                        .await?;
+                        if let Some(kept) = r.fts_rowid {
+                            sqlx::query("DELETE FROM jobs_fts WHERE rowid = ?")
+                                .bind(kept)
+                                .execute(&mut *tx)
+                                .await?;
+                        }
+                        let rowid = sqlx::query(
+                            "INSERT INTO jobs_fts (rowid, job_id, title, company, description) VALUES (?, ?, ?, ?, ?)",
+                        )
+                        .bind(r.fts_rowid)
+                        .bind(&r.id)
+                        .bind(&r.title)
+                        .bind(&r.company)
+                        .bind(&r.description_md)
+                        .execute(&mut *tx)
+                        .await?
+                        .last_insert_rowid();
+                        if r.fts_rowid != Some(rowid) {
+                            sqlx::query("UPDATE canonical_jobs SET fts_rowid = ? WHERE id = ?")
+                                .bind(rowid)
+                                .bind(&r.id)
+                                .execute(&mut *tx)
+                                .await?;
+                        }
+                    }
+                }
+            }
+            if !unchanged.is_empty() {
+                sqlx::query(
+                    "UPDATE canonical_jobs SET merge_stamp = ?1 WHERE id IN (SELECT value FROM json_each(?2))",
+                )
+                .bind(stamp)
+                .bind(serde_json::to_string(&unchanged)?)
+                .execute(&mut *tx)
+                .await?;
             }
             tx.commit().await?;
         }
@@ -1266,6 +1414,100 @@ fn plain<T: serde::Serialize>(value: &T) -> anyhow::Result<String> {
     }
 }
 
+struct PendingMerge {
+    id: String,
+    last_seen: String,
+    content_hash: String,
+    closed_at: Option<String>,
+    fts_rowid: Option<i64>,
+}
+
+struct RawListing {
+    kind: String,
+    source_id: String,
+    source_job_id: String,
+    job: Option<String>,
+    status: String,
+}
+
+enum MergeAction {
+    StampOnly(String),
+    Delete { id: String, fts_rowid: Option<i64> },
+    Rewrite(Box<RewrittenJob>),
+}
+
+struct RewrittenJob {
+    id: String,
+    last_seen: String,
+    job: String,
+    hash: String,
+    status: &'static str,
+    closed_at: Option<String>,
+    role: Option<String>,
+    derived: DerivedCols,
+    fts_rowid: Option<i64>,
+    title: String,
+    company: String,
+    description_md: Option<String>,
+}
+
+fn plan_merge(
+    p: &PendingMerge,
+    listings: &[RawListing],
+    roles: &HashMap<String, classify::RoleAnswer>,
+) -> anyhow::Result<MergeAction> {
+    if listings.is_empty() {
+        return Ok(MergeAction::Delete {
+            id: p.id.clone(),
+            fts_rowid: p.fts_rowid,
+        });
+    }
+    let linked = listings
+        .iter()
+        .map(|l| {
+            Ok(Linked {
+                kind: if l.kind == "employer" {
+                    SourceKind::Employer
+                } else {
+                    SourceKind::Aggregator
+                },
+                source_id: l.source_id.clone(),
+                source_job_id: l.source_job_id.clone(),
+                job: l.job.as_deref().map(serde_json::from_str).transpose()?,
+                live: l.status == "live",
+            })
+        })
+        .collect::<anyhow::Result<Vec<_>>>()?;
+    let Some(dedup::Resolved { job: m, active }) = dedup::resolve(linked) else {
+        return Ok(MergeAction::StampOnly(p.id.clone()));
+    };
+    let status = if active { "active" } else { "closed" };
+    let job = serde_json::to_string(&m)?;
+    let hash = content_hash(&[status, &job]);
+    if p.content_hash == hash {
+        return Ok(MergeAction::StampOnly(p.id.clone()));
+    }
+    let closed_at = (!active).then(|| p.closed_at.clone().unwrap_or_else(|| p.last_seen.clone()));
+    let role = classify::classify_with(&m, roles.get(&classify::answer_key(&m)))
+        .map(|r| serde_json::to_string(&r))
+        .transpose()?;
+    let derived = DerivedCols::of(&m)?;
+    Ok(MergeAction::Rewrite(Box::new(RewrittenJob {
+        id: p.id.clone(),
+        last_seen: p.last_seen.clone(),
+        job,
+        hash,
+        status,
+        closed_at,
+        role,
+        derived,
+        fts_rowid: p.fts_rowid,
+        title: m.title,
+        company: m.company,
+        description_md: m.description_md,
+    })))
+}
+
 struct DerivedCols {
     eligibility: String,
     scope: String,
@@ -1570,6 +1812,7 @@ mod plans {
             ),
             (DERIVE_PENDING, "canonical_jobs_derived_stamp"),
             (MERGE_PENDING, "canonical_jobs_merge_stamp"),
+            (LISTINGS_OF_CANONICALS, "source_jobs_canonical"),
             (CLASSIFY_PENDING, "canonical_jobs_role_stamp"),
             (REBUILD_PENDING, "canonical_jobs_unbuilt"),
         ] {
@@ -1585,6 +1828,7 @@ mod plans {
                 plan.iter().any(|l| l.contains(index))
                     && !plan.iter().any(|l| {
                         l.starts_with("SCAN")
+                            && !l.starts_with("SCAN json_each VIRTUAL TABLE")
                             && !(index == "canonical_jobs_unbuilt"
                                 && l.contains("USING INDEX canonical_jobs_unbuilt"))
                     }),
