@@ -878,10 +878,18 @@ impl Store {
             .collect();
 
         let conflicts = sqlx::query(
-            "SELECT c.id, c.title, c.company,
+            "WITH multi AS (
+               SELECT canonical_job_id FROM source_jobs
+               WHERE status = 'live'
+               GROUP BY canonical_job_id
+               HAVING count(*) > 1
+             )
+             SELECT c.id, c.title, c.company,
                group_concat(s.source_id || '=' || json_extract(s.job, '$.eligibility.scope'), ', ') AS scopes
-             FROM canonical_jobs c JOIN source_jobs s ON s.canonical_job_id = c.id
-             WHERE s.job IS NOT NULL AND s.status = 'live'
+             FROM multi m
+             JOIN canonical_jobs c ON c.id = m.canonical_job_id
+             JOIN source_jobs s ON s.canonical_job_id = m.canonical_job_id
+             WHERE s.job IS NOT NULL AND +s.status = 'live'
                AND json_extract(s.job, '$.eligibility.scope') != 'unknown'
              GROUP BY c.id
              HAVING count(DISTINCT json_extract(s.job, '$.eligibility.scope')) > 1
@@ -915,7 +923,37 @@ impl Store {
         .fetch_one(&self.pool)
         .await?;
 
-        let last_runs = sqlx::query(
+        let last_runs = self.last_runs().await?;
+
+        Ok(SourceEvalRows {
+            canonical_jobs,
+            closed_jobs,
+            source_jobs,
+            per_source,
+            overlaps,
+            conflicts,
+            blocked_keys,
+            last_runs,
+        })
+    }
+
+    pub async fn source_health(&self) -> anyhow::Result<SourceHealthRows> {
+        let live_counts = sqlx::query_as(
+            "SELECT source_id, count(*) AS n FROM source_jobs
+             WHERE status = 'live' AND job IS NOT NULL
+             GROUP BY source_id ORDER BY n DESC, source_id",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        let last_runs = self.last_runs().await?;
+        Ok(SourceHealthRows {
+            live_counts,
+            last_runs,
+        })
+    }
+
+    async fn last_runs(&self) -> anyhow::Result<Vec<RunRow>> {
+        Ok(sqlx::query(
             "SELECT r.* FROM ingestion_runs r
              WHERE r.id = (SELECT max(id) FROM ingestion_runs WHERE source_id = r.source_id)
              ORDER BY r.source_id",
@@ -939,19 +977,13 @@ impl Store {
             reopened: r.get("jobs_reopened"),
             held: r.get("jobs_held"),
         })
-        .collect();
-
-        Ok(SourceEvalRows {
-            canonical_jobs,
-            closed_jobs,
-            source_jobs,
-            per_source,
-            overlaps,
-            conflicts,
-            blocked_keys,
-            last_runs,
-        })
+        .collect())
     }
+}
+
+pub struct SourceHealthRows {
+    pub live_counts: Vec<(String, i64)>,
+    pub last_runs: Vec<RunRow>,
 }
 
 pub struct SourceEvalRows {

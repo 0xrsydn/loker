@@ -967,13 +967,22 @@ pub async fn doctor(
         )
     });
 
-    let eval = sources_eval(store).await?;
+    let health = store.source_health().await?;
+    let counts: std::collections::HashMap<&str, i64> = health
+        .live_counts
+        .iter()
+        .map(|(source, n)| (source.as_str(), *n))
+        .collect();
+    let runs: std::collections::HashMap<&str, &crate::store::RunRow> = health
+        .last_runs
+        .iter()
+        .map(|r| (r.source.as_str(), r))
+        .collect();
     let now = Utc::now();
     let enabled: Vec<&str> = config.enabled().map(|s| s.id.as_str()).collect();
     for id in &enabled {
         let name = format!("source {id}");
-        let found = eval.sources.iter().find(|s| s.source == *id);
-        checks.push(match found.and_then(|s| s.last_run.as_ref()) {
+        checks.push(match runs.get(id).copied() {
             None => DoctorCheck::new(
                 name,
                 Warn,
@@ -994,7 +1003,7 @@ pub async fn doctor(
                 let hours = DateTime::parse_from_rfc3339(&r.at)
                     .map(|t| (now - t.to_utc()).num_minutes() as f64 / 60.0)
                     .unwrap_or(f64::INFINITY);
-                let jobs = found.map_or(0, |s| s.jobs);
+                let jobs = counts.get(id).copied().unwrap_or(0);
                 if hours > STALE_HOURS {
                     DoctorCheck::new(
                         name,
@@ -1013,17 +1022,16 @@ pub async fn doctor(
             }
         });
     }
-    for s in eval
-        .sources
+    for (source, jobs) in health
+        .live_counts
         .iter()
-        .filter(|s| s.jobs > 0 && !enabled.contains(&s.source.as_str()))
+        .filter(|(s, jobs)| *jobs > 0 && !enabled.contains(&s.as_str()))
     {
         checks.push(DoctorCheck::new(
-            format!("source {}", s.source),
+            format!("source {source}"),
             Warn,
             format!(
-                "{} live listings from a source not enabled; they close after 30 days unseen",
-                s.jobs
+                "{jobs} live listings from a source not enabled; they close after 30 days unseen"
             ),
             Some("enable it in config.toml, or let them close".into()),
         ));
