@@ -13,6 +13,7 @@ pub mod normalize;
 pub mod pay_text;
 pub mod posting;
 pub mod role;
+pub mod role_model;
 pub mod store;
 pub mod verdict;
 pub mod visa_text;

@@ -1297,6 +1297,7 @@ dependencies = [
  "anyhow",
  "blake3",
  "chrono",
+ "flate2",
  "isocountry",
  "percent-encoding",
  "proptest",

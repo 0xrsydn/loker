@@ -9,6 +9,7 @@ rust-version.workspace = true
 anyhow.workspace = true
 blake3 = "1.8.7"
 chrono.workspace = true
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 isocountry = "0.3.2"
 percent-encoding = "2.3.2"
 schemars.workspace = true

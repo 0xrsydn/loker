@@ -21,6 +21,7 @@
             filter = path: type:
               (pkgs.lib.hasSuffix ".sql" path)
               || (pkgs.lib.hasInfix "/schema" path)
+              || (pkgs.lib.hasSuffix ".lkrm" path)
               || (craneLib.filterCargoSources path type);
           };
           commonArgs = {

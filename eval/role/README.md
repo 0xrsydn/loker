@@ -22,6 +22,24 @@ JUDGE=opus python3 role_eval.py label --set fresh       # and JUDGE=deepseek
 python3 role_eval.py score --set fresh                   # rules; LOKER_EVAL_DB=<enriched copy> for rules + Jev
 ```
 
+## Local model
+
+`train_local.py` trains the classifier behind `[providers.local]`
+(`crates/loker-core/src/role_model.rs`) and writes
+`crates/loker-core/data/role-model-v1.lkrm`, which is built into the binary.
+It learns from the Opus labels and the Jev answers in `snapshot-jev.db` and
+`.loker-dev/loker.db` (never from a `local/` answer), drops every job that
+matches `fresh.json`, and asserts there is no overlap left, so `--eval-fresh`
+scores jobs it never saw. Needs numpy, scipy and scikit-learn.
+
+```sh
+cargo build --release   # --eval-fresh reads the vocabulary from the binary
+python3 train_local.py --eval-fresh --parity-out /tmp/role_parity.json
+```
+
+After retraining, update the five parity cases in `role_model.rs` from the
+`--parity-out` file; `cargo test` fails until they match.
+
 ## How it works
 
 1. **Snapshot** (`snapshot.db`, local only, not committed): a loker database

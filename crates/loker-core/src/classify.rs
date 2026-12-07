@@ -18,6 +18,12 @@ pub struct RoleAnswer {
     pub top: Vec<(String, f64)>,
 }
 
+impl RoleAnswer {
+    pub fn is_local(&self) -> bool {
+        self.model.starts_with(crate::role_model::LOCAL_PREFIX)
+    }
+}
+
 pub fn model_state(job: &NewJob) -> serde_json::Value {
     let description = collapsed_prefix(job.description_md.as_deref().unwrap_or(""), 800);
     serde_json::json!({
@@ -28,7 +34,7 @@ pub fn model_state(job: &NewJob) -> serde_json::Value {
     })
 }
 
-fn collapsed_prefix(text: &str, limit: usize) -> String {
+pub(crate) fn collapsed_prefix(text: &str, limit: usize) -> String {
     text.split_whitespace()
         .enumerate()
         .flat_map(|(i, word)| (i > 0).then_some(' ').into_iter().chain(word.chars()))
@@ -803,6 +809,9 @@ pub fn classify_with(job: &NewJob, answer: Option<&RoleAnswer>) -> Option<JobRol
         .as_ref()
         .is_some_and(|r| r.method == RoleMethod::Title && r.confidence >= 0.9);
     if title_names_it && a.confidence < MODEL_THRESHOLD {
+        return rules;
+    }
+    if a.is_local() && a.confidence < crate::role_model::LOCAL_MIN_CONFIDENCE {
         return rules;
     }
     let modifiers = rules

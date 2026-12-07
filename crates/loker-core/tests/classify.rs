@@ -194,12 +194,16 @@ fn records_how_it_decided() {
 #[test]
 fn a_model_answer_wins_unless_a_title_names_the_role_and_it_is_unsure() {
     use loker_core::classify::{RoleAnswer, classify_with};
-    let answer = |choice: &str, confidence: f64| RoleAnswer {
-        model: "test".into(),
+    use loker_core::role_model::LOCAL_MIN_CONFIDENCE;
+    let by = |model: &str, choice: &str, confidence: f64| RoleAnswer {
+        model: model.into(),
         choice: choice.into(),
         confidence,
         top: vec![],
     };
+    let answer = |choice: &str, confidence: f64| by("test", choice, confidence);
+    let local = |choice: &str, confidence: f64| by("local/tfidf-v1", choice, confidence);
+    let unsure = LOCAL_MIN_CONFIDENCE - 0.05;
     let with = |title: &str, category: Option<&str>, a: RoleAnswer| {
         let mut j = job("wwr", "x", "Co", title, Scope::Worldwide, 0.9);
         j.category = category.map(str::to_string);
@@ -240,6 +244,38 @@ fn a_model_answer_wins_unless_a_title_names_the_role_and_it_is_unsure() {
             Some((BusinessOperations, RoleMethod::Model, vec![ForwardDeployed])),
         ),
         (with("Line Cook", None, answer("none", 0.9)), None),
+        (
+            with(
+                "Senior Software Engineer",
+                None,
+                local("infrastructure", unsure),
+            ),
+            Some((Software, RoleMethod::Title, vec![])),
+        ),
+        (
+            with(
+                "Senior Software Engineer",
+                None,
+                answer("infrastructure", unsure),
+            ),
+            Some((Infrastructure, RoleMethod::Model, vec![])),
+        ),
+        (
+            with(
+                "Senior Software Engineer",
+                None,
+                local("infrastructure", LOCAL_MIN_CONFIDENCE),
+            ),
+            Some((Infrastructure, RoleMethod::Model, vec![])),
+        ),
+        (
+            with("Barista", None, local("customer_support", unsure)),
+            None,
+        ),
+        (
+            with("Barista", None, answer("customer_support", unsure)),
+            Some((CustomerSupport, RoleMethod::Model, vec![])),
+        ),
     ];
     for (got, want) in cases {
         assert_eq!(got, want);
