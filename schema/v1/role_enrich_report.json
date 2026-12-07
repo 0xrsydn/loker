@@ -35,6 +35,18 @@
       "minimum": 0,
       "type": "integer"
     },
+    "localAnswered": {
+      "description": "Active jobs classified by the local model in this run.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "localKept": {
+      "description": "Active jobs kept from the local model instead of calling the remote provider.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
     "model": {
       "type": "string"
     },

@@ -33,6 +33,8 @@ crates/loker-core/       domain and rules, no network
   src/verdict.rs         can this viewer apply? (country, timezone)
   src/role.rs            role vocabulary: function hierarchy, modifiers, JobRole
   src/classify.rs        which role a job is: title, then category, then description
+  src/role_model.rs      local role classifier (TF-IDF, int8 weights) read from an LKRM file
+  data/                  role-model-v1.lkrm, built into the binary; eval/role/train_local.py writes it
   src/store.rs           SQLite: ingest, liveness, search, eval
   src/api.rs             the typed v1 contract every interface returns
   src/config.rs          $LOKER_HOME/config.toml

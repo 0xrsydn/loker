@@ -1023,7 +1023,26 @@ pub async fn doctor(
         ));
     }
 
-    if config.providers.jev.as_ref().is_some_and(|j| j.enabled) {
+    let local = config.providers.enabled_local();
+    if let Some(l) = local {
+        let loaded = crate::role_model::LocalRoleModel::load(l.model_path(home).as_deref())
+            .map(|m| m.model_id().to_string());
+        checks.push(match loaded {
+            Ok(id) => DoctorCheck::new("provider local", Pass, format!("model {id}"), None),
+            Err(e) => DoctorCheck::new(
+                "provider local",
+                Fail,
+                format!("{e:#}"),
+                Some("fix or remove `path` in [providers.local]".into()),
+            ),
+        });
+    }
+    if config.providers.enabled_jev().is_some() {
+        let without_key = if local.is_some() {
+            "[providers.jev] is on but OPENROUTER_API_KEY isn't set: roles come from the local model and the rules"
+        } else {
+            "[providers.jev] is on but OPENROUTER_API_KEY isn't set: roles stay rules-only"
+        };
         checks.push(
             if std::env::var("OPENROUTER_API_KEY").is_ok_and(|k| !k.is_empty()) {
                 DoctorCheck::new(
@@ -1036,8 +1055,7 @@ pub async fn doctor(
                 DoctorCheck::new(
                     "provider jev",
                     Warn,
-                    "[providers.jev] is on but OPENROUTER_API_KEY isn't set: roles stay rules-only"
-                        .into(),
+                    without_key.into(),
                     Some("set OPENROUTER_API_KEY in the environment loker runs in".into()),
                 )
             },
@@ -1099,7 +1117,7 @@ pub struct IngestAllReport {
     /// Every source ingested without error.
     pub ok: bool,
     pub sources: Vec<IngestOutcome>,
-    /// Role classification by a model, when `[providers.jev]` is configured.
+    /// Role classification by a model, when `[providers.local]` or `[providers.jev]` is configured.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub roles: Option<RoleEnrichReport>,
     /// Set when there was no config.toml and the starter sources were used.
@@ -1124,6 +1142,16 @@ pub struct RoleEnrichReport {
     pub cost_usd: f64,
     /// Active jobs whose role changed.
     pub reclassified: u32,
+    /// Active jobs classified by the local model in this run.
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub local_answered: u32,
+    /// Active jobs kept from the local model instead of calling the remote provider.
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub local_kept: u32,
+}
+
+fn is_zero_u32(n: &u32) -> bool {
+    *n == 0
 }
 
 #[derive(Debug, Clone, Serialize, JsonSchema)]

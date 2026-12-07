@@ -343,14 +343,43 @@ secondary role, which is how a fullstack filter finds them. It is stored with th
 vocabulary change, `Store::open` classifies stored jobs again, without a
 re-fetch. `eval/role` measures it against labelled jobs.
 
+`role_model.rs` is a second classifier that runs offline: TF-IDF over three
+blocks (word 1-2 grams of title, category and the first 1,200 characters of
+the description; word 1-3 grams of title and category; 2-5 character grams
+of each title word), one-vs-rest linear weights quantised to sparse int8, and
+a softmax temperature fit on company-grouped out-of-fold scores, so its
+confidence reads like Jev's. `eval/role/train_local.py` trains it on the Opus
+labels and the Jev answers in the eval snapshots (never on a `local/` answer,
+never on `fresh.json`) and writes an LKRM file, which `include_bytes!` builds
+into the binary (`crates/loker-core/data/role-model-v1.lkrm`, 316 kB). Load
+checks the format, the vocabulary version, every class and every feature
+index, and refuses the file otherwise; scores match the trainer's within
+1e-5 (a test pins five jobs). The weights are kept per feature, so a job
+costs only its own features: microseconds. Its answers are `RoleAnswer`s
+with a `local/` model id, so they share the cache and `classify_with` with
+Jev's, plus one guard: under 0.35 a local answer is ignored and the rules
+decide, as a job unlike its training data (a truck driver, a barista) still
+gets a top class. In the benchmark it scored 76% exact on `fresh.json`, the
+rules 71% and rules plus Jev 83%.
+
 **Providers.** Third-party services are optional and never on the search
-path. `[providers.jev]` in config.toml (key from `OPENROUTER_API_KEY`) adds
+path. `[providers.local]` turns on the built-in model (or `path`, relative
+to `$LOKER_HOME`, for another LKRM file): free, no key, no network.
+`[providers.jev]` in config.toml (key from `OPENROUTER_API_KEY`) adds
 Jev's choice over the vocabulary: `loker roles enrich`, or the end of
 `ingest --all` (after every source is stored; a provider failure lands in
 the report's `roles.errors` and doesn't fail the run), asks about active jobs
 with no cached answer and stores each
 in `role_answers`, keyed by vocabulary, question and what the model saw, so
-an unchanged job is never asked twice. The model is a dated id
+an unchanged job is never asked twice. With both on, the local model answers
+first and Jev is asked only about jobs whose local confidence is under
+`escalate_below` (default 0.70) or that have no answer; Jev's answer replaces
+the local one, and the local model never overwrites an answer from another
+model. `escalate_below = 1.0`, or `loker roles enrich --all-jev` for one run,
+asks Jev about every job; without `[providers.local]` Jev is asked about every
+job, as before the local model existed. The report counts what the local
+model answered (`localAnswered`) and the local answers kept instead of asking
+Jev (`localKept`). The model is a dated id
 (`typesafe/jev-1.14-20261014`), since an alias moves between releases. The key leaves out the model id, so a
 new model keeps the cached answers until a job changes; bump
 `classify::QUESTION` to ask every job again. Storing answers classifies every
@@ -581,6 +610,7 @@ Nothing here is needed now; each change waits for its trigger.
 | More signals inside `dedup::cluster` (location, apply-URL domain) to tell apart listings that share a key | `sources eval` shows blocked keys hiding real separate jobs |
 | Fuzzy matching across keys (a new candidate query, e.g. by company) | `sources eval` or real use shows missed merges. A real design change, not a tweak. |
 | One query for a search's count and page (a window function), role ids as a plain column, or an estimated `total` past some size | Searches that match most of the jobs take over a second in `eval/scale` on a database people actually have |
+| Hybrid semantic search beside BM25: `mdbr-leaf-mt` embeddings stored as int8 at 1,024 dimensions (1,028 bytes a job, about 100 MB per 100k jobs), fused with BM25 by reciprocal rank (k = 60, top 100), and vector-only hits gated by cosine in two tiers: at least 0.30 when BM25 found something, 0.70 (or suppress vector-only results) when it found nothing, so a query with no real match ("cobol mainframe", "veterinarian") stays empty. Benchmarked by hand, not shipped: tuning nDCG@10 0.705 / 0.743 (BM25 0.681 / 0.711) and holdout 0.755 / 0.728 (judged 0.796 / 0.776; BM25 0.709 / 0.731) on Opus / DeepSeek judges | Searches people run miss jobs that use other words for the same work, and an embedding model fits in the binary and the ingest time |
 
 New kinds of data (company profiles, salary data, application tracking) get
 their own types and follow the same pipeline; they don't go into `NewJob`.

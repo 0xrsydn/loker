@@ -31,6 +31,31 @@ pub struct Discovery {
 #[serde(deny_unknown_fields)]
 pub struct Providers {
     pub jev: Option<JevConfig>,
+    pub local: Option<LocalRoleConfig>,
+}
+
+impl Providers {
+    pub fn enabled_jev(&self) -> Option<&JevConfig> {
+        self.jev.as_ref().filter(|j| j.enabled)
+    }
+
+    pub fn enabled_local(&self) -> Option<&LocalRoleConfig> {
+        self.local.as_ref().filter(|l| l.enabled)
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LocalRoleConfig {
+    #[serde(default = "enabled_by_default")]
+    pub enabled: bool,
+    pub path: Option<PathBuf>,
+}
+
+impl LocalRoleConfig {
+    pub fn model_path(&self, home: &Path) -> Option<PathBuf> {
+        self.path.as_ref().map(|p| home.join(p))
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -40,7 +65,10 @@ pub struct JevConfig {
     pub model: String,
     #[serde(default = "enabled_by_default")]
     pub enabled: bool,
+    pub escalate_below: Option<f64>,
 }
+
+pub const DEFAULT_ESCALATE_BELOW: f64 = 0.70;
 
 pub const DEFAULT_JEV_MODEL: &str = "typesafe/jev-1.14-20261014";
 
@@ -119,6 +147,14 @@ pub fn load(home: &Path) -> anyhow::Result<Option<Config>> {
             "{}: version {} is not supported (this loker reads version {CONFIG_VERSION})",
             path.display(),
             config.version
+        );
+    }
+    if let Some(v) = config.providers.jev.as_ref().and_then(|j| j.escalate_below)
+        && !(v.is_finite() && (0.0..=1.0).contains(&v))
+    {
+        bail!(
+            "{}: [providers.jev] escalate_below = {v} is not between 0 and 1",
+            path.display()
         );
     }
     let mut seen = std::collections::BTreeSet::new();
@@ -232,12 +268,22 @@ id = "weworkremotely"
 # [discovery]
 # ingest = true
 
+# Optional: a small role classifier built into loker classifies job roles
+# offline, free and in microseconds a job. `loker ingest --all` runs it after
+# the sources; `loker roles enrich` runs it alone.
+# [providers.local]
+# path = "role-model.lkrm"   # default: the model built into loker
+
 # Optional: Jev (TypeSafe, through OpenRouter) classifies job roles the
 # title rules can't place, about $0.0001 a job and cached per job. `loker
 # ingest --all` runs it after the sources; `loker roles enrich` runs it
-# alone. Needs OPENROUTER_API_KEY in the environment.
+# alone. Needs OPENROUTER_API_KEY in the environment. With [providers.local]
+# on too, Jev is asked only about jobs the local model is less sure of than
+# escalate_below; without [providers.local], or with escalate_below = 1.0
+# (or `loker roles enrich --all-jev`), Jev is asked about every job.
 # [providers.jev]
 # model = "typesafe/jev-1.14-20261014"
+# escalate_below = 0.70
 "#;
 
 #[cfg(test)]
@@ -277,6 +323,47 @@ mod tests {
         assert!(load("greenhouse:Stripe", "greenhouse:stripe").is_err());
         assert!(load("ashby:Hippocratic AI", "ashby:hippocratic ai").is_err());
         assert!(load("lever:Palantir", "lever:palantir").is_ok());
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[test]
+    fn escalate_below_is_a_probability() {
+        let home =
+            std::env::temp_dir().join(format!("loker-config-escalate-{}", std::process::id()));
+        std::fs::create_dir_all(&home).unwrap();
+        let load = |providers: &str| {
+            std::fs::write(
+                home.join("config.toml"),
+                format!("version = 1\n{providers}"),
+            )
+            .unwrap();
+            super::load(&home).map(|c| c.unwrap().providers)
+        };
+        for ok in ["0.0", "0.7", "1.0"] {
+            let p = load(&format!("[providers.jev]\nescalate_below = {ok}\n")).unwrap();
+            assert_eq!(
+                p.enabled_jev().unwrap().escalate_below,
+                Some(ok.parse().unwrap())
+            );
+        }
+        for bad in ["-0.1", "1.5", "nan", "inf"] {
+            assert!(
+                load(&format!("[providers.jev]\nescalate_below = {bad}\n")).is_err(),
+                "{bad}"
+            );
+        }
+        let p = load("[providers.local]\npath = \"m.lkrm\"\n").unwrap();
+        assert_eq!(
+            p.enabled_local().unwrap().model_path(&home),
+            Some(home.join("m.lkrm"))
+        );
+        assert!(
+            load("[providers.local]\nenabled = false\n")
+                .unwrap()
+                .enabled_local()
+                .is_none()
+        );
+        assert!(load("[providers.local]\nmodel = \"x\"\n").is_err());
         std::fs::remove_dir_all(&home).unwrap();
     }
 }

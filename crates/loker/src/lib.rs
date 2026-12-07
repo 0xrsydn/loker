@@ -13,6 +13,7 @@ use loker_core::board::Board;
 use loker_core::config::{self, Config};
 use loker_core::home::db_path;
 use loker_core::model::IngestStats;
+use loker_core::role_model::{self, LocalRoleModel};
 use loker_core::store::Store;
 use loker_sources::HttpClient;
 
@@ -66,43 +67,114 @@ impl App {
         }
         let mut report = loker_sources::ingest_all(&self.store, self.http()?, sources).await?;
         report.notice = notice;
-        if let Some(jev) = config.providers.jev.as_ref().filter(|j| j.enabled) {
-            report.roles = Some(match self.enrich_with(&jev.model, usize::MAX).await {
-                Ok(r) => r,
-                Err(e) => RoleEnrichReport {
-                    contract_version: CONTRACT_VERSION,
-                    model: jev.model.clone(),
-                    errors: vec![e.to_string()],
-                    ..Default::default()
+        if let Some(label) = provider_label(&config.providers) {
+            report.roles = Some(
+                match self
+                    .enrich_configured(&config.providers, usize::MAX, false)
+                    .await
+                {
+                    Ok(r) => r,
+                    Err(e) => RoleEnrichReport {
+                        contract_version: CONTRACT_VERSION,
+                        model: label,
+                        errors: vec![e.to_string()],
+                        ..Default::default()
+                    },
                 },
-            });
+            );
         }
         Ok(report)
     }
 
-    pub async fn enrich_roles(&self, limit: Option<usize>) -> api::Result<RoleEnrichReport> {
-        let jev = self
-            .config()?
-            .and_then(|c| c.providers.jev)
-            .filter(|j| j.enabled)
-            .ok_or_else(|| {
-                Error::Invalid(format!(
-                    "no [providers.jev] in {} (see `loker config init`)",
-                    config::path(&self.home).display()
-                ))
-            })?;
-        self.enrich_with(&jev.model, limit.unwrap_or(usize::MAX))
+    pub async fn enrich_roles(
+        &self,
+        limit: Option<usize>,
+        all_jev: bool,
+    ) -> api::Result<RoleEnrichReport> {
+        let providers = self.config()?.map(|c| c.providers).unwrap_or_default();
+        if provider_label(&providers).is_none() {
+            return Err(Error::Invalid(format!(
+                "no [providers.local] or [providers.jev] in {} (see `loker config init`)",
+                config::path(&self.home).display()
+            )));
+        }
+        self.enrich_configured(&providers, limit.unwrap_or(usize::MAX), all_jev)
             .await
     }
 
-    async fn enrich_with(&self, model: &str, limit: usize) -> api::Result<RoleEnrichReport> {
+    async fn enrich_configured(
+        &self,
+        providers: &config::Providers,
+        limit: usize,
+        all_jev: bool,
+    ) -> api::Result<RoleEnrichReport> {
+        let local_limit = if providers.enabled_jev().is_some() {
+            usize::MAX
+        } else {
+            limit
+        };
+        let local = match providers.enabled_local() {
+            Some(l) => {
+                let model = LocalRoleModel::load(l.model_path(&self.home).as_deref())
+                    .map_err(|e| Error::Invalid(format!("{e:#}")))?;
+                Some(self.store.enrich_roles_local(&model, local_limit).await?)
+            }
+            None => None,
+        };
+        let Some(jev) = providers.enabled_jev() else {
+            let local = local.expect("a provider is enabled");
+            return Ok(RoleEnrichReport {
+                contract_version: CONTRACT_VERSION,
+                model: local.model,
+                asked: local.asked,
+                answered: local.answered,
+                local_answered: local.answered,
+                reclassified: local.reclassified,
+                ..Default::default()
+            });
+        };
+        let Some(local) = local else {
+            return self.enrich_with(&jev.model, limit, None).await;
+        };
+        let escalate_below = if all_jev {
+            None
+        } else {
+            Some(jev.escalate_below.unwrap_or(config::DEFAULT_ESCALATE_BELOW)).filter(|&t| t < 1.0)
+        };
+        let mut report = match self.enrich_with(&jev.model, limit, escalate_below).await {
+            Ok(r) => r,
+            Err(e) => RoleEnrichReport {
+                contract_version: CONTRACT_VERSION,
+                model: jev.model.clone(),
+                errors: vec![e.to_string()],
+                ..Default::default()
+            },
+        };
+        report.local_answered = local.answered;
+        report.reclassified += local.reclassified;
+        Ok(report)
+    }
+
+    async fn enrich_with(
+        &self,
+        model: &str,
+        limit: usize,
+        escalate_below: Option<f64>,
+    ) -> api::Result<RoleEnrichReport> {
         let key = std::env::var("OPENROUTER_API_KEY")
             .ok()
             .filter(|k| !k.is_empty())
             .ok_or_else(|| Error::Invalid("OPENROUTER_API_KEY is not set".into()))?;
-        loker_sources::jev::enrich_roles(&self.store, self.http()?, model, &key, limit)
-            .await
-            .map_err(Error::Internal)
+        loker_sources::jev::enrich_roles(
+            &self.store,
+            self.http()?,
+            model,
+            &key,
+            limit,
+            escalate_below,
+        )
+        .await
+        .map_err(Error::Internal)
     }
 
     pub async fn verify(&self, p: VerifyParams) -> api::Result<VerifyReport> {
@@ -195,6 +267,17 @@ impl App {
     pub fn home(&self) -> &Path {
         &self.home
     }
+}
+
+fn provider_label(providers: &config::Providers) -> Option<String> {
+    providers
+        .enabled_jev()
+        .map(|j| j.model.clone())
+        .or_else(|| {
+            providers
+                .enabled_local()
+                .map(|_| role_model::LOCAL_PREFIX.trim_end_matches('/').to_string())
+        })
 }
 
 fn known_source(id: &str) -> Result<(), String> {

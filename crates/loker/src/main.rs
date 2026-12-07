@@ -189,12 +189,16 @@ enum ConfigCommand {
 
 #[derive(Subcommand)]
 enum RolesCommand {
-    /// Classify roles with the model in [providers.jev] (needs
-    /// OPENROUTER_API_KEY): jobs with no cached answer, then every job again.
+    /// Classify roles with [providers.local] and the model in [providers.jev]
+    /// (needs OPENROUTER_API_KEY): jobs with no cached answer, then every job
+    /// again. With both, Jev is asked only where the local model is unsure.
     Enrich {
         /// Ask about at most this many jobs.
         #[arg(long)]
         limit: Option<usize>,
+        /// Ask Jev for every active job, ignoring local confidence thresholds.
+        #[arg(long)]
+        all_jev: bool,
         #[arg(long)]
         json: bool,
     },
@@ -378,10 +382,15 @@ async fn main() -> anyhow::Result<()> {
             }
         }
         Command::Roles {
-            command: Some(RolesCommand::Enrich { limit, json }),
+            command:
+                Some(RolesCommand::Enrich {
+                    limit,
+                    all_jev,
+                    json,
+                }),
             ..
         } => {
-            let report = app.enrich_roles(limit).await?;
+            let report = app.enrich_roles(limit, all_jev).await?;
             if json {
                 print_json(&report)?;
             } else {
@@ -480,8 +489,20 @@ async fn main() -> anyhow::Result<()> {
 }
 
 fn print_enrich(r: &RoleEnrichReport) {
+    let mut local = Vec::new();
+    if r.local_answered > 0 {
+        local.push(format!("local model answered {}", r.local_answered));
+    }
+    if r.local_kept > 0 {
+        local.push(format!("kept {} local answer(s)", r.local_kept));
+    }
+    let local = if local.is_empty() {
+        String::new()
+    } else {
+        format!(" ({})", local.join(", "))
+    };
     println!(
-        "{}: asked {}, answered {}, failed {}, ${:.4}; {} job(s) changed role",
+        "{}: asked {}, answered {}, failed {}, ${:.4}{local}; {} job(s) changed role",
         r.model, r.asked, r.answered, r.failed, r.cost_usd, r.reclassified
     );
     for e in &r.errors {

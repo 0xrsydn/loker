@@ -18,13 +18,16 @@ pub async fn enrich_roles(
     model: &str,
     key: &str,
     limit: usize,
+    escalate_below: Option<f64>,
 ) -> anyhow::Result<RoleEnrichReport> {
-    let todo = store.role_questions(model, limit).await?;
+    let questions = store.role_questions(model, limit, escalate_below).await?;
+    let todo = questions.ask;
     let question = classify::question();
     let mut report = RoleEnrichReport {
         contract_version: CONTRACT_VERSION,
         model: model.into(),
         asked: todo.len() as u32,
+        local_kept: questions.local_kept,
         ..Default::default()
     };
     let mut pending = todo.into_iter();

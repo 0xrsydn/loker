@@ -17,6 +17,7 @@ use crate::derived;
 use crate::model::{IngestStats, Job, JobSource, NewJob, SourceKind};
 use crate::normalize::{company_key, title_key};
 use crate::role::JobRole;
+use crate::role_model::{self, LocalRoleModel};
 
 #[derive(Clone)]
 pub struct Store {
@@ -923,32 +924,93 @@ impl Store {
         &self,
         model: &str,
         limit: usize,
-    ) -> anyhow::Result<Vec<(String, serde_json::Value)>> {
-        let rows: Vec<String> = sqlx::query_scalar(
-            "SELECT job FROM canonical_jobs WHERE status = 'active' ORDER BY first_seen DESC, id",
-        )
-        .fetch_all(&self.pool)
-        .await?;
-        let answered: BTreeSet<String> =
-            sqlx::query_scalar("SELECT key FROM role_answers WHERE model = ?")
-                .bind(model)
+        escalate_below: Option<f64>,
+    ) -> anyhow::Result<RoleQuestions> {
+        let rows = self.active_job_rows().await?;
+        let stored: HashMap<String, (String, String)> =
+            sqlx::query_as::<_, (String, String, String)>(
+                "SELECT key, model, answer FROM role_answers",
+            )
+            .fetch_all(&self.pool)
+            .await?
+            .into_iter()
+            .map(|(k, m, a)| (k, (m, a)))
+            .collect();
+        let threshold = escalate_below.filter(|&t| t < 1.0);
+        let mut seen = BTreeSet::new();
+        let mut questions = RoleQuestions::default();
+        for job in rows {
+            if questions.ask.len() == limit {
+                break;
+            }
+            let job: NewJob = serde_json::from_str(&job)?;
+            let key = classify::answer_key(&job);
+            if !seen.insert(key.clone()) {
+                continue;
+            }
+            match (stored.get(&key), threshold) {
+                (Some((m, _)), _) if m == model => continue,
+                (Some((m, answer)), Some(t)) if m.starts_with(role_model::LOCAL_PREFIX) => {
+                    let a: classify::RoleAnswer = serde_json::from_str(answer)?;
+                    if a.confidence >= t {
+                        questions.local_kept += 1;
+                        continue;
+                    }
+                }
+                _ => {}
+            }
+            questions.ask.push((key, classify::model_state(&job)));
+        }
+        Ok(questions)
+    }
+
+    pub async fn enrich_roles_local(
+        &self,
+        model: &LocalRoleModel,
+        limit: usize,
+    ) -> anyhow::Result<LocalEnrichReport> {
+        let rows = self.active_job_rows().await?;
+        let stored: HashMap<String, String> =
+            sqlx::query_as::<_, (String, String)>("SELECT key, model FROM role_answers")
                 .fetch_all(&self.pool)
                 .await?
                 .into_iter()
                 .collect();
         let mut seen = BTreeSet::new();
-        let mut out = Vec::new();
+        let mut todo: Vec<(String, NewJob)> = Vec::new();
         for job in rows {
+            if todo.len() == limit {
+                break;
+            }
             let job: NewJob = serde_json::from_str(&job)?;
             let key = classify::answer_key(&job);
-            if !answered.contains(&key) && seen.insert(key.clone()) {
-                out.push((key, classify::model_state(&job)));
-                if out.len() == limit {
-                    break;
-                }
+            let settled = stored
+                .get(&key)
+                .is_some_and(|m| !m.starts_with(role_model::LOCAL_PREFIX) || m == model.model_id());
+            if !settled && seen.insert(key.clone()) {
+                todo.push((key, job));
             }
         }
-        Ok(out)
+        let answers = predict_all(model, &todo);
+        self.save_role_answers(&answers).await?;
+        let mut report = LocalEnrichReport {
+            model: model.model_id().to_string(),
+            asked: todo.len() as u32,
+            answered: answers.len() as u32,
+            reclassified: 0,
+        };
+        if report.answered > 0 {
+            report.reclassified = self.reclassify_active_roles().await?;
+        }
+        Ok(report)
+    }
+
+    async fn active_job_rows(&self) -> anyhow::Result<Vec<String>> {
+        Ok(sqlx::query_scalar(
+            "SELECT job FROM canonical_jobs WHERE status = 'active' ORDER BY first_seen DESC, id",
+        )
+        .fetch_all(&self.pool)
+        .await?)
     }
 
     pub async fn save_role_answers(
@@ -1243,6 +1305,46 @@ pub struct RunRow {
     pub closed: Option<i64>,
     pub reopened: Option<i64>,
     pub held: Option<i64>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct RoleQuestions {
+    pub ask: Vec<(String, serde_json::Value)>,
+    pub local_kept: u32,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LocalEnrichReport {
+    pub model: String,
+    pub asked: u32,
+    pub answered: u32,
+    pub reclassified: u32,
+}
+
+const PREDICT_CHUNK: usize = 64;
+
+fn predict_all(
+    model: &LocalRoleModel,
+    jobs: &[(String, NewJob)],
+) -> Vec<(String, classify::RoleAnswer)> {
+    let one = |chunk: &[(String, NewJob)]| -> Vec<(String, classify::RoleAnswer)> {
+        chunk
+            .iter()
+            .map(|(key, job)| (key.clone(), model.predict(job).answer))
+            .collect()
+    };
+    if jobs.len() <= PREDICT_CHUNK {
+        return one(jobs);
+    }
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let size = jobs.len().div_ceil(threads).max(PREDICT_CHUNK);
+    std::thread::scope(|s| {
+        let handles: Vec<_> = jobs.chunks(size).map(|c| s.spawn(move || one(c))).collect();
+        handles
+            .into_iter()
+            .flat_map(|h| h.join().expect("role prediction thread"))
+            .collect()
+    })
 }
 
 async fn recluster(

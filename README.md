@@ -28,7 +28,8 @@ cargo run -- search backend --years 3   # drops jobs asking for more than 3 year
 cargo run -- search engineer --posted-within 30   # only jobs posted in the last 30 days; boards keep some open for years
 cargo run -- search engineer --sort newest   # newest first instead of best match; jobs with every word still lead
 cargo run -- search --role ai,data --country ID --compact      # by role, any level; `loker roles` lists them
-cargo run -- roles enrich                      # optional: Jev classifies roles (needs [providers.jev] and OPENROUTER_API_KEY)
+cargo run -- roles enrich                      # optional: the local model ([providers.local]) and Jev ([providers.jev], OPENROUTER_API_KEY) classify roles
+cargo run -- roles enrich --all-jev            # with both: ask Jev about every job, not only those the local model is unsure of
 cargo run -- search --country ID --tz 7 --min-verdict yes --titles --limit 100   # everything you can apply to, one line each
 cargo run -- get j_6b78581675                  # full details for ids from a search
 cargo run -- ingest ashby:clera                # one company's board: ashby:<slug>, greenhouse:<slug>, lever:<site>,
@@ -95,7 +96,9 @@ config.toml, and `secretspec.toml` declares them, so any secretspec
 provider (keyring, 1Password, a file, ...) can supply them:
 
 ```toml
+[providers.local] # in config.toml: a role classifier built into loker; no key, offline
 [providers.jev]   # in config.toml: Jev classifies job roles; needs OPENROUTER_API_KEY
+escalate_below = 0.70   # with [providers.local]: ask Jev only below this local confidence
 ```
 
 ```sh

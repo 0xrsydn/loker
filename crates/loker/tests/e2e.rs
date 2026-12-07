@@ -1621,6 +1621,144 @@ fn a_model_classifies_roles_once_per_job() {
     );
 }
 
+#[test]
+fn the_local_model_classifies_roles_offline() {
+    let stub = stub();
+    let home = Home::new("local-roles", &stub);
+    for s in ORDER {
+        home.ingest(s);
+    }
+    std::fs::write(
+        home.dir.join("config.toml"),
+        "version = 1\n[[sources]]\nid = \"jobicy\"\n[providers.local]\n",
+    )
+    .unwrap();
+    let offline = |args: &[&str]| -> Value {
+        let out = home
+            .cmd(args)
+            .env_remove("OPENROUTER_API_KEY")
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "loker {args:?} failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        serde_json::from_slice(&out.stdout).unwrap()
+    };
+    let jobs = home.json(&["stats", "--json"])["total"].as_u64().unwrap();
+    let r = offline(&["ingest", "--all", "--json"])["roles"].clone();
+    assert_eq!(r["model"], "local/tfidf-v1", "{r:#}");
+    assert_eq!(
+        (
+            r["asked"].as_u64(),
+            r["answered"].as_u64(),
+            r["localAnswered"].as_u64(),
+            r["costUsd"].as_f64()
+        ),
+        (Some(jobs), Some(jobs), Some(jobs), Some(0.0)),
+        "{r:#}"
+    );
+    let found = home.json(&["search", "--role", "backend", "--json"]);
+    assert_eq!(found["jobs"][0]["title"], "Backend Engineer", "{found:#}");
+    assert_eq!(found["jobs"][0]["role"]["method"], "model");
+
+    let again = offline(&["roles", "enrich", "--json"]);
+    assert_eq!(again["asked"].as_u64(), Some(0), "{again:#}");
+    assert!(
+        stub.log
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|t| t != "/api/alpha/decisions"),
+        "the local model never calls Jev"
+    );
+}
+
+#[test]
+fn jev_is_asked_only_where_the_local_model_is_unsure() {
+    let stub = stub();
+    let home = Home::new("local-jev", &stub);
+    for s in ORDER {
+        home.ingest(s);
+    }
+    let jobs = home.json(&["stats", "--json"])["total"].as_u64().unwrap();
+    std::fs::write(
+        home.dir.join("config.toml"),
+        "version = 1\n[providers.local]\n",
+    )
+    .unwrap();
+    home.json(&["roles", "enrich", "--json"]);
+    let roles = || -> Vec<Value> {
+        home.json(&["search", "--limit", "100", "--json"])["jobs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|j| j["role"].clone())
+            .collect()
+    };
+    let by = |roles: &[Value], model: &str| {
+        roles
+            .iter()
+            .filter(|r| {
+                r["evidence"]
+                    .as_str()
+                    .is_some_and(|e| e.starts_with(&format!("model: {model} ")))
+            })
+            .count() as u64
+    };
+    let local = roles();
+    assert_eq!(by(&local, "local/tfidf-v1"), jobs, "{local:#?}");
+    let unsure = local
+        .iter()
+        .filter(|r| r["confidence"].as_f64().unwrap() < 0.9)
+        .count() as u64;
+    assert!(0 < unsure && unsure < jobs, "{local:#?}");
+
+    std::fs::write(
+        home.dir.join("config.toml"),
+        "version = 1\n[providers.local]\n[providers.jev]\nmodel = \"test/jev\"\nescalate_below = 0.9\n",
+    )
+    .unwrap();
+    let r = home.json(&["roles", "enrich", "--json"]);
+    assert_eq!(
+        (
+            r["model"].as_str(),
+            r["asked"].as_u64(),
+            r["answered"].as_u64(),
+            r["localKept"].as_u64(),
+            r["localAnswered"].as_u64()
+        ),
+        (
+            Some("test/jev"),
+            Some(unsure),
+            Some(unsure),
+            Some(jobs - unsure),
+            None
+        ),
+        "{r:#}"
+    );
+    let mixed = roles();
+    assert_eq!(by(&mixed, "test/jev"), unsure, "{mixed:#?}");
+    assert_eq!(by(&mixed, "local/tfidf-v1"), jobs - unsure, "{mixed:#?}");
+
+    let again = home.json(&["roles", "enrich", "--json"]);
+    assert_eq!(
+        (again["asked"].as_u64(), again["localKept"].as_u64()),
+        (Some(0), Some(jobs - unsure)),
+        "local answers already given are not asked again, Jev's are kept: {again:#}"
+    );
+    assert_eq!(by(&roles(), "test/jev"), unsure);
+
+    let all = home.json(&["roles", "enrich", "--all-jev", "--json"]);
+    assert_eq!(
+        (all["asked"].as_u64(), all["localKept"].as_u64()),
+        (Some(jobs - unsure), None),
+        "{all:#}"
+    );
+    assert_eq!(by(&roles(), "test/jev"), jobs);
+}
+
 fn workable_board_jobs() -> Vec<Value> {
     let job = |code: &str, title: &str, remote: bool, country: (&str, &str), city: &str| {
         json!({
