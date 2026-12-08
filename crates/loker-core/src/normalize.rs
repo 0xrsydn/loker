@@ -108,7 +108,7 @@ pub fn clean_url(url: &str) -> String {
     };
     let rest = rest.split('#').next().unwrap_or("");
     let Some((path, query)) = rest.split_once('?') else {
-        return format!("{scheme_host}{rest}");
+        return format!("{scheme_host}{rest}").trim().to_string();
     };
     let kept: Vec<&str> = query
         .split('&')
@@ -118,9 +118,11 @@ pub fn clean_url(url: &str) -> String {
         })
         .collect();
     if kept.is_empty() {
-        format!("{scheme_host}{path}")
+        format!("{scheme_host}{path}").trim().to_string()
     } else {
         format!("{scheme_host}{path}?{}", kept.join("&"))
+            .trim()
+            .to_string()
     }
 }
 
