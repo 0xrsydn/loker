@@ -28,8 +28,9 @@ cargo run -- search backend --years 3   # drops jobs asking for more than 3 year
 cargo run -- search engineer --posted-within 30   # only jobs posted in the last 30 days; boards keep some open for years
 cargo run -- search engineer --sort newest   # newest first instead of best match; jobs with every word still lead
 cargo run -- search --role ai,data --country ID --compact      # by role, any level; `loker roles` lists them
-cargo run -- roles enrich                      # optional: the local model ([providers.local]) and Jev ([providers.jev], OPENROUTER_API_KEY) classify roles
-cargo run -- roles enrich --all-jev            # with both: ask Jev about every job, not only those the local model is unsure of
+cargo run -- roles enrich                      # optional: the local model ([providers.local]) and a Decisions model ([providers.decisions], OPENROUTER_API_KEY) classify roles
+cargo run -- roles enrich --all-remote         # with both: ask the remote model about every job, not only those the local model is unsure of (--all-jev still works)
+cargo run -- roles enrich --model cloudflare/clef --limit 50   # try another OpenRouter Decisions model for one run, no config needed
 cargo run -- search --country ID --tz 7 --min-verdict yes --titles --limit 100   # everything you can apply to, one line each
 cargo run -- get j_6b78581675                  # full details for ids from a search
 cargo run -- ingest ashby:clera                # one company's board: ashby:<slug>, greenhouse:<slug>, lever:<site>,
@@ -97,8 +98,10 @@ provider (keyring, 1Password, a file, ...) can supply them:
 
 ```toml
 [providers.local] # in config.toml: a role classifier built into loker; no key, offline
-[providers.jev]   # in config.toml: Jev classifies job roles; needs OPENROUTER_API_KEY
-escalate_below = 0.70   # with [providers.local]: ask Jev only below this local confidence
+[providers.decisions]   # in config.toml: an OpenRouter Decisions model classifies job roles; needs OPENROUTER_API_KEY
+model = "typesafe/jev-1.14-20261014"   # or "cloudflare/clef", "cloudflare/clef-flash", "google/gemini-decision-1"
+escalate_below = 0.70   # with [providers.local]: ask the remote model only below this local confidence
+# [providers.jev] is the old name of [providers.decisions] and still works (not both at once)
 ```
 
 ```sh

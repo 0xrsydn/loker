@@ -189,16 +189,20 @@ enum ConfigCommand {
 
 #[derive(Subcommand)]
 enum RolesCommand {
-    /// Classify roles with [providers.local] and the model in [providers.jev]
-    /// (needs OPENROUTER_API_KEY): jobs with no cached answer, then every job
-    /// again. With both, Jev is asked only where the local model is unsure.
+    /// Classify roles with [providers.local] and the OpenRouter Decisions model
+    /// in [providers.decisions] or --model (needs OPENROUTER_API_KEY): jobs with
+    /// no cached answer from that model. With both, the remote model is asked
+    /// only where the local model is unsure.
     Enrich {
         /// Ask about at most this many jobs.
         #[arg(long)]
         limit: Option<usize>,
-        /// Ask Jev for every active job, ignoring local confidence thresholds.
+        /// Override the OpenRouter Decisions model for this run (e.g. cloudflare/clef, typesafe/jev-1.14-20261014).
         #[arg(long)]
-        all_jev: bool,
+        model: Option<String>,
+        /// Ask the remote Decisions model for every active job, ignoring local confidence thresholds.
+        #[arg(long, alias = "all-jev")]
+        all_remote: bool,
         #[arg(long)]
         json: bool,
     },
@@ -385,12 +389,13 @@ async fn main() -> anyhow::Result<()> {
             command:
                 Some(RolesCommand::Enrich {
                     limit,
-                    all_jev,
+                    model,
+                    all_remote,
                     json,
                 }),
             ..
         } => {
-            let report = app.enrich_roles(limit, all_jev).await?;
+            let report = app.enrich_roles(limit, model, all_remote).await?;
             if json {
                 print_json(&report)?;
             } else {

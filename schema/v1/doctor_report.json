@@ -21,7 +21,7 @@
           ]
         },
         "name": {
-          "description": "What was checked: \"home\", \"config\", \"database\", \"source <id>\", \"provider jev\", ...",
+          "description": "What was checked: \"home\", \"config\", \"database\", \"source <id>\", \"provider local\", \"provider decisions\", ...",
           "type": "string"
         },
         "status": {

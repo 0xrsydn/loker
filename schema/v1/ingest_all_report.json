@@ -199,7 +199,7 @@
           "type": "null"
         }
       ],
-      "description": "Role classification by a model, when `[providers.local]` or `[providers.jev]` is configured."
+      "description": "Role classification by a model, when `[providers.local]`, `[providers.decisions]` or its old name `[providers.jev]` is configured."
     },
     "sources": {
       "items": {

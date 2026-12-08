@@ -30,13 +30,22 @@ pub struct Discovery {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Providers {
-    pub jev: Option<JevConfig>,
+    pub decisions: Option<DecisionsConfig>,
+    pub jev: Option<DecisionsConfig>,
     pub local: Option<LocalRoleConfig>,
 }
 
 impl Providers {
-    pub fn enabled_jev(&self) -> Option<&JevConfig> {
-        self.jev.as_ref().filter(|j| j.enabled)
+    pub fn enabled_decisions(&self) -> Option<&DecisionsConfig> {
+        let on = |d: &&DecisionsConfig| d.enabled;
+        self.decisions
+            .as_ref()
+            .filter(on)
+            .or_else(|| self.jev.as_ref().filter(on))
+    }
+
+    pub fn enabled_jev(&self) -> Option<&DecisionsConfig> {
+        self.enabled_decisions()
     }
 
     pub fn enabled_local(&self) -> Option<&LocalRoleConfig> {
@@ -60,20 +69,68 @@ impl LocalRoleConfig {
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct JevConfig {
+pub struct DecisionsConfig {
     #[serde(default = "default_jev_model")]
     pub model: String,
     #[serde(default = "enabled_by_default")]
     pub enabled: bool,
     pub escalate_below: Option<f64>,
+    #[serde(default = "default_decisions_path")]
+    pub path: String,
+}
+
+pub type JevConfig = DecisionsConfig;
+
+impl DecisionsConfig {
+    pub fn remote(model: String, path: String, escalate_below: Option<f64>) -> Self {
+        Self {
+            model,
+            enabled: true,
+            escalate_below,
+            path,
+        }
+    }
+
+    pub fn check(&self) -> Result<(), String> {
+        if let Some(v) = self.escalate_below
+            && !(v.is_finite() && (0.0..=1.0).contains(&v))
+        {
+            return Err(format!("escalate_below = {v} is not between 0 and 1"));
+        }
+        check_remote_model(&self.model)?;
+        if !self.path.starts_with('/') || self.path.contains(char::is_whitespace) {
+            return Err(format!(
+                "path = {:?} is not a URL path (e.g. {DEFAULT_DECISIONS_PATH:?})",
+                self.path
+            ));
+        }
+        Ok(())
+    }
+}
+
+pub fn check_remote_model(model: &str) -> Result<(), String> {
+    if model.trim().is_empty() || model.starts_with(crate::role_model::LOCAL_PREFIX) {
+        return Err(format!(
+            "model = {model:?} is not a remote Decisions model (e.g. \"cloudflare/clef\")"
+        ));
+    }
+    Ok(())
 }
 
 pub const DEFAULT_ESCALATE_BELOW: f64 = 0.70;
 
 pub const DEFAULT_JEV_MODEL: &str = "typesafe/jev-1.14-20261014";
 
+pub const DEFAULT_DECISIONS_MODEL: &str = DEFAULT_JEV_MODEL;
+
+pub const DEFAULT_DECISIONS_PATH: &str = "/api/alpha/decisions";
+
 fn default_jev_model() -> String {
     DEFAULT_JEV_MODEL.into()
+}
+
+fn default_decisions_path() -> String {
+    DEFAULT_DECISIONS_PATH.into()
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -149,11 +206,21 @@ pub fn load(home: &Path) -> anyhow::Result<Option<Config>> {
             config.version
         );
     }
-    if let Some(v) = config.providers.jev.as_ref().and_then(|j| j.escalate_below)
-        && !(v.is_finite() && (0.0..=1.0).contains(&v))
+    let remote = [
+        ("decisions", &config.providers.decisions),
+        ("jev", &config.providers.jev),
+    ];
+    for (section, d) in remote {
+        if let Some(Err(e)) = d.as_ref().map(DecisionsConfig::check) {
+            bail!("{}: [providers.{section}] {e}", path.display());
+        }
+    }
+    if remote
+        .iter()
+        .all(|(_, d)| d.as_ref().is_some_and(|d| d.enabled))
     {
         bail!(
-            "{}: [providers.jev] escalate_below = {v} is not between 0 and 1",
+            "{}: [providers.decisions] and [providers.jev] are both on; [providers.jev] is the old name, keep one",
             path.display()
         );
     }
@@ -274,16 +341,20 @@ id = "weworkremotely"
 # [providers.local]
 # path = "role-model.lkrm"   # default: the model built into loker
 
-# Optional: Jev (TypeSafe, through OpenRouter) classifies job roles the
-# title rules can't place, about $0.0001 a job and cached per job. `loker
-# ingest --all` runs it after the sources; `loker roles enrich` runs it
-# alone. Needs OPENROUTER_API_KEY in the environment. With [providers.local]
-# on too, Jev is asked only about jobs the local model is less sure of than
+# Optional: a model on OpenRouter's Decisions API classifies job roles the
+# title rules can't place, cached per job: Jev (TypeSafe, about $0.0001 a
+# job), Cloudflare's Clef, Google's Gemini Decision, ... `loker ingest --all`
+# runs it after the sources; `loker roles enrich` runs it alone, and `loker
+# roles enrich --model <id>` tries another model for one run. Needs
+# OPENROUTER_API_KEY in the environment. With [providers.local] on too, the
+# model is asked only about jobs the local model is less sure of than
 # escalate_below; without [providers.local], or with escalate_below = 1.0
-# (or `loker roles enrich --all-jev`), Jev is asked about every job.
-# [providers.jev]
-# model = "typesafe/jev-1.14-20261014"
+# (or `loker roles enrich --all-remote`), it is asked about every job.
+# [providers.jev] still works: it is the old name of this section.
+# [providers.decisions]
+# model = "typesafe/jev-1.14-20261014"   # or "cloudflare/clef", "cloudflare/clef-flash", "google/gemini-decision-1"
 # escalate_below = 0.70
+# path = "/api/alpha/decisions"
 "#;
 
 #[cfg(test)]
@@ -364,6 +435,59 @@ mod tests {
                 .is_none()
         );
         assert!(load("[providers.local]\nmodel = \"x\"\n").is_err());
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[test]
+    fn a_decisions_provider_is_any_remote_model() {
+        let home =
+            std::env::temp_dir().join(format!("loker-config-decisions-{}", std::process::id()));
+        std::fs::create_dir_all(&home).unwrap();
+        let load = |providers: &str| {
+            std::fs::write(
+                home.join("config.toml"),
+                format!("version = 1\n{providers}"),
+            )
+            .unwrap();
+            super::load(&home).map(|c| c.unwrap().providers)
+        };
+        let p = load(
+            "[providers.decisions]\nmodel = \"cloudflare/clef\"\npath = \"/api/v2/decisions\"\n",
+        )
+        .unwrap();
+        let d = p.enabled_decisions().unwrap();
+        assert_eq!(
+            (d.model.as_str(), d.path.as_str(), d.escalate_below),
+            ("cloudflare/clef", "/api/v2/decisions", None)
+        );
+        let p = load("[providers.jev]\n").unwrap();
+        let d = p.enabled_decisions().unwrap();
+        assert_eq!(
+            (d.model.as_str(), d.path.as_str()),
+            (
+                super::DEFAULT_DECISIONS_MODEL,
+                super::DEFAULT_DECISIONS_PATH
+            )
+        );
+        assert!(load("[providers.decisions]\n[providers.jev]\n").is_err());
+        let p = load("[providers.decisions]\nmodel = \"google/gemini-decision-1\"\n[providers.jev]\nenabled = false\n")
+            .unwrap();
+        assert_eq!(
+            p.enabled_decisions().unwrap().model,
+            "google/gemini-decision-1"
+        );
+        for bad in [
+            "path = \"api/alpha/decisions\"",
+            "path = \"/api/alpha decisions\"",
+            "model = \"local/tfidf-v1\"",
+            "model = \" \"",
+        ] {
+            assert!(
+                load(&format!("[providers.decisions]\n{bad}\n")).is_err(),
+                "{bad}"
+            );
+            assert!(load(&format!("[providers.jev]\n{bad}\n")).is_err(), "{bad}");
+        }
         std::fs::remove_dir_all(&home).unwrap();
     }
 }

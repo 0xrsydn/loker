@@ -1,9 +1,9 @@
 pub mod ashby;
 pub mod commoncrawl;
+pub mod decisions;
 pub mod discover;
 pub mod greenhouse;
 pub mod himalayas;
-pub mod jev;
 pub mod jobicy;
 pub mod lever;
 pub mod recruitee;
@@ -36,6 +36,7 @@ use tokio::sync::{Mutex, Semaphore, SemaphorePermit};
 use tokio::task::{Id, JoinError, JoinSet};
 use tokio::time::Instant;
 
+pub use decisions as jev;
 pub use reqwest::Client as HttpClient;
 
 pub const FETCHES_PER_HOST: usize = 4;

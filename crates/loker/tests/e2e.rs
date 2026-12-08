@@ -272,7 +272,7 @@ fn route(target: &str, shrink: bool) -> (&'static str, Value) {
         }
         "/v1/companies/Initrode/postings/sr-1" => ("200 OK", smartrecruiters()[0].clone()),
         "/v1/companies/Initrode/postings/sr-2" => ("200 OK", smartrecruiters()[1].clone()),
-        "/api/alpha/decisions" => (
+        "/api/alpha/decisions" | "/api/beta/decisions" => (
             "200 OK",
             json!({
                 "model": "test/jev",
@@ -1757,6 +1757,99 @@ fn jev_is_asked_only_where_the_local_model_is_unsure() {
         "{all:#}"
     );
     assert_eq!(by(&roles(), "test/jev"), jobs);
+}
+
+#[test]
+fn any_decisions_model_classifies_roles() {
+    let stub = stub();
+    let home = Home::new("decisions", &stub);
+    for s in ORDER {
+        home.ingest(s);
+    }
+    let jobs = home.json(&["stats", "--json"])["total"].as_u64().unwrap();
+    let local = home.run(&["roles", "enrich", "--model", "local/tfidf-v1", "--json"]);
+    assert!(!local.status.success(), "a local model is not a remote one");
+
+    let once = home.json(&[
+        "roles",
+        "enrich",
+        "--model",
+        "test/once",
+        "--limit",
+        "1",
+        "--json",
+    ]);
+    assert_eq!(
+        (once["model"].as_str(), once["answered"].as_u64()),
+        (Some("test/once"), Some(1)),
+        "--model needs no config: {once:#}"
+    );
+
+    std::fs::write(
+        home.dir.join("config.toml"),
+        "version = 1\n[providers.decisions]\nmodel = \"cloudflare/clef\"\npath = \"/api/beta/decisions\"\n",
+    )
+    .unwrap();
+    let clef = home.json(&["roles", "enrich", "--json"]);
+    let gemini = home.json(&[
+        "roles",
+        "enrich",
+        "--model",
+        "google/gemini-decision-1",
+        "--all-remote",
+        "--json",
+    ]);
+    for (r, model) in [
+        (&clef, "cloudflare/clef"),
+        (&gemini, "google/gemini-decision-1"),
+    ] {
+        assert_eq!(
+            (
+                r["model"].as_str(),
+                r["asked"].as_u64(),
+                r["answered"].as_u64()
+            ),
+            (Some(model), Some(jobs), Some(jobs)),
+            "{r:#}"
+        );
+    }
+
+    let posted: Vec<String> = stub
+        .bodies
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|b| b.get("questions").is_some())
+        .map(|b| b["model"].as_str().unwrap_or_default().to_string())
+        .collect();
+    let count = |model: &str| posted.iter().filter(|m| *m == model).count() as u64;
+    assert_eq!(
+        (
+            count("test/once"),
+            count("cloudflare/clef"),
+            count("google/gemini-decision-1")
+        ),
+        (1, jobs, jobs)
+    );
+    let log = stub.log.lock().unwrap().clone();
+    let hits = |path: &str| log.iter().filter(|t| *t == path).count() as u64;
+    assert_eq!(
+        (hits("/api/alpha/decisions"), hits("/api/beta/decisions")),
+        (1, 2 * jobs),
+        "--model keeps the configured path"
+    );
+
+    let found = home.json(&["search", "--limit", "100", "--json"]);
+    assert!(
+        found["jobs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|j| j["role"]["evidence"]
+                .as_str()
+                .is_some_and(|e| e.starts_with("model: google/gemini-decision-1 "))),
+        "{found:#}"
+    );
 }
 
 fn workable_board_jobs() -> Vec<Value> {

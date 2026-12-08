@@ -834,7 +834,7 @@ pub struct DoctorReport {
 
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct DoctorCheck {
-    /// What was checked: "home", "config", "database", "source <id>", "provider jev", ...
+    /// What was checked: "home", "config", "database", "source <id>", "provider local", "provider decisions", ...
     pub name: String,
     pub status: CheckStatus,
     pub detail: String,
@@ -1037,25 +1037,31 @@ pub async fn doctor(
             ),
         });
     }
-    if config.providers.enabled_jev().is_some() {
+    if let Some(d) = config.providers.enabled_decisions() {
         let without_key = if local.is_some() {
-            "[providers.jev] is on but OPENROUTER_API_KEY isn't set: roles come from the local model and the rules"
+            format!(
+                "[providers.decisions] is on ({}) but OPENROUTER_API_KEY isn't set: roles come from the local model and the rules",
+                d.model
+            )
         } else {
-            "[providers.jev] is on but OPENROUTER_API_KEY isn't set: roles stay rules-only"
+            format!(
+                "[providers.decisions] is on ({}) but OPENROUTER_API_KEY isn't set: roles stay rules-only",
+                d.model
+            )
         };
         checks.push(
             if std::env::var("OPENROUTER_API_KEY").is_ok_and(|k| !k.is_empty()) {
                 DoctorCheck::new(
-                    "provider jev",
+                    "provider decisions",
                     Pass,
-                    "OPENROUTER_API_KEY is set".into(),
+                    format!("OPENROUTER_API_KEY is set ({})", d.model),
                     None,
                 )
             } else {
                 DoctorCheck::new(
-                    "provider jev",
+                    "provider decisions",
                     Warn,
-                    without_key.into(),
+                    without_key,
                     Some("set OPENROUTER_API_KEY in the environment loker runs in".into()),
                 )
             },
@@ -1117,7 +1123,7 @@ pub struct IngestAllReport {
     /// Every source ingested without error.
     pub ok: bool,
     pub sources: Vec<IngestOutcome>,
-    /// Role classification by a model, when `[providers.local]` or `[providers.jev]` is configured.
+    /// Role classification by a model, when `[providers.local]`, `[providers.decisions]` or its old name `[providers.jev]` is configured.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub roles: Option<RoleEnrichReport>,
     /// Set when there was no config.toml and the starter sources were used.

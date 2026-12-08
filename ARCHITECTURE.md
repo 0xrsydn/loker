@@ -365,32 +365,47 @@ rules 71% and rules plus Jev 83%.
 **Providers.** Third-party services are optional and never on the search
 path. `[providers.local]` turns on the built-in model (or `path`, relative
 to `$LOKER_HOME`, for another LKRM file): free, no key, no network.
-`[providers.jev]` in config.toml (key from `OPENROUTER_API_KEY`) adds
-Jev's choice over the vocabulary: `loker roles enrich`, or the end of
+`[providers.decisions]` in config.toml (key from `OPENROUTER_API_KEY`) adds
+the choice of a model on OpenRouter's Decisions API over the vocabulary:
+Jev (`typesafe/jev-*`, the default), Cloudflare's `cloudflare/clef` and
+`cloudflare/clef-flash`, Google's `google/gemini-decision-1`, or any other
+model the endpoint serves; `path` (default `/api/alpha/decisions`) follows
+the endpoint if it moves out of alpha. `[providers.jev]` is its old name and
+reads the same; config refuses both on at once, a `local/` model id, and a
+`path` that isn't a URL path. `loker roles enrich --model <id>` uses another
+model for one run, with the configured `path` and `escalate_below`, and
+needs no section in config.toml. `loker roles enrich`, or the end of
 `ingest --all` (after every source is stored; a provider failure lands in
 the report's `roles.errors` and doesn't fail the run), asks about active jobs
 with no cached answer and stores each
 in `role_answers`, keyed by vocabulary, question and what the model saw, so
 an unchanged job is never asked twice. With both on, the local model answers
-first and Jev is asked only about jobs whose local confidence is under
-`escalate_below` (default 0.70) or that have no answer; Jev's answer replaces
-the local one, and the local model never overwrites an answer from another
-model. `escalate_below = 1.0`, or `loker roles enrich --all-jev` for one run,
-asks Jev about every job; without `[providers.local]` Jev is asked about every
-job, as before the local model existed. The report counts what the local
+first and the remote model is asked only about jobs whose local confidence
+is under `escalate_below` (default 0.70) or that have no answer; its answer
+replaces the local one, and the local model never overwrites an answer from
+another model. `escalate_below = 1.0`, or `loker roles enrich --all-remote`
+(`--all-jev` is an alias) for one run, asks about every job; without
+`[providers.local]` the remote model is asked about every job, as before the
+local model existed. With both, `--limit` caps the remote questions, the paid
+ones; the local model answers every job. The report counts what the local
 model answered (`localAnswered`) and the local answers kept instead of asking
-Jev (`localKept`). The model is a dated id
-(`typesafe/jev-1.14-20261014`), since an alias moves between releases. The key leaves out the model id, so a
-new model keeps the cached answers until a job changes; bump
+(`localKept`). Jev's model is a dated id
+(`typesafe/jev-1.14-20261014`), since an alias moves between releases. The key leaves out the model id, so
+one answer is kept per job: a job whose answer came from another model is
+asked again, and the old answer serves until the new one replaces it; bump
 `classify::QUESTION` to ask every job again. Storing answers classifies every
 active job again rather than tracking which changed: a few thousand take
 milliseconds. `classify::classify_with` prefers the
 model unless a title names the role and the model is under 0.6; modifiers
 stay with the rules. Without the provider, roles come from the rules alone.
-Jev's Decisions endpoint is alpha, so only `jev::ask` calls it; its
-confidence is the probability of the chosen role, the number `eval/role` set
-the 0.6 threshold on. The cache keys on the model config names, not the one
-the response reports.
+The Decisions endpoint is alpha, so only `decisions.rs` calls it, and
+`decisions::parse_answer` reads every model's answer the same way: the
+`choice`, or the likeliest role when a model gives only `probabilities`; the
+confidence is the probability of that role, the number `eval/role` set the
+0.6 threshold on (for Jev; another model's probabilities may be calibrated
+differently, so check it with `eval/role` before trusting the threshold). The
+cache keys on the model config names, not the one the response reports, so
+a job asked of one model is asked again of another.
 
 **Sources.** What each source's data means, as found when writing its
 adapter. All of them share one HTTP client: User-Agent `loker/<version>` and

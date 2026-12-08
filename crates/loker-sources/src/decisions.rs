@@ -16,10 +16,12 @@ pub async fn enrich_roles(
     store: &Store,
     client: &HttpClient,
     model: &str,
+    path: &str,
     key: &str,
     limit: usize,
     escalate_below: Option<f64>,
 ) -> anyhow::Result<RoleEnrichReport> {
+    let url = crate::url("https://openrouter.ai", path);
     let questions = store.role_questions(model, limit, escalate_below).await?;
     let todo = questions.ask;
     let question = classify::question();
@@ -33,14 +35,15 @@ pub async fn enrich_roles(
     let mut pending = todo.into_iter();
     let mut in_flight = tokio::task::JoinSet::new();
     let spawn_one = |set: &mut tokio::task::JoinSet<_>, (cache_key, state): (String, Value)| {
-        let (client, model, key, question) = (
+        let (client, url, model, key, question) = (
             client.clone(),
+            url.clone(),
             model.to_string(),
             key.to_string(),
             question.clone(),
         );
         set.spawn(async move {
-            let r = ask(&client, &model, &key, &state, &question).await;
+            let r = ask(&client, &url, &model, &key, &state, &question).await;
             (cache_key, r)
         });
     };
@@ -81,21 +84,21 @@ pub async fn enrich_roles(
 
 async fn ask(
     client: &HttpClient,
+    url: &str,
     model: &str,
     key: &str,
     state: &Value,
     question: &Value,
 ) -> anyhow::Result<(RoleAnswer, f64)> {
-    let url = crate::url("https://openrouter.ai", "/api/alpha/decisions");
     let body = json!({ "model": model, "state": state, "questions": question });
     let auth = format!("Bearer {key}");
-    let resp = crate::post_json(client, &url, ("authorization", &auth), &body, TIMEOUT).await?;
+    let resp = crate::post_json(client, url, ("authorization", &auth), &body, TIMEOUT).await?;
+    parse_answer(model, &resp)
+}
+
+pub fn parse_answer(model: &str, resp: &Value) -> anyhow::Result<(RoleAnswer, f64)> {
     let a = &resp["answers"]["role"];
-    let choice = a["choice"]
-        .as_str()
-        .ok_or_else(|| anyhow::anyhow!("no choice in the answer"))?
-        .to_string();
-    let mut top: Vec<(String, f64)> = a["probabilities"]
+    let mut probabilities: Vec<(String, f64)> = a["probabilities"]
         .as_object()
         .map(|p| {
             p.iter()
@@ -103,23 +106,67 @@ async fn ask(
                 .collect()
         })
         .unwrap_or_default();
-    top.sort_by(|x, y| y.1.total_cmp(&x.1));
-    top.truncate(3);
-    let confidence = top
+    probabilities.sort_by(|x, y| y.1.total_cmp(&x.1).then_with(|| x.0.cmp(&y.0)));
+    let choice = a["choice"]
+        .as_str()
+        .or_else(|| probabilities.first().map(|(k, _)| k.as_str()))
+        .ok_or_else(|| anyhow::anyhow!("no choice or probabilities in the answer"))?
+        .to_string();
+    let confidence = probabilities
         .iter()
         .find(|(k, _)| *k == choice)
-        .map(|(_, p)| *p)
-        .unwrap_or(0.0);
+        .map_or(0.0, |(_, p)| *p);
+    probabilities.truncate(3);
     let cost = resp["usage"]["cost"].as_f64().unwrap_or(0.0);
     Ok((
         RoleAnswer {
-            // The model asked for, not the one reported: the cache is keyed
-            // by what config names.
             model: model.to_string(),
             choice,
             confidence,
-            top,
+            top: probabilities,
         },
         cost,
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    #[test]
+    fn an_answer_is_its_choice_or_its_likeliest_role() {
+        let explicit = json!({
+            "model": "cloudflare/clef-2026-11",
+            "answers": { "role": {
+                "choice": "backend",
+                "probabilities": { "data": 0.05, "backend": 0.6, "frontend": 0.2, "devops": 0.15 }
+            }},
+            "usage": { "cost": 0.0002 }
+        });
+        let (a, cost) = super::parse_answer("cloudflare/clef", &explicit).unwrap();
+        assert_eq!(
+            (a.model.as_str(), a.choice.as_str(), a.confidence, cost),
+            ("cloudflare/clef", "backend", 0.6, 0.0002)
+        );
+        assert_eq!(
+            a.top,
+            [
+                ("backend".to_string(), 0.6),
+                ("frontend".to_string(), 0.2),
+                ("devops".to_string(), 0.15)
+            ]
+        );
+
+        let implicit = json!({ "answers": { "role": {
+            "probabilities": { "qa": 0.4, "design": 0.4, "sales": 0.2 }
+        }}});
+        let (a, cost) = super::parse_answer("google/gemini-decision-1", &implicit).unwrap();
+        assert_eq!(
+            (a.choice.as_str(), a.confidence, cost),
+            ("design", 0.4, 0.0)
+        );
+
+        let empty = json!({ "answers": { "role": {} }, "usage": { "cost": 0.0001 } });
+        assert!(super::parse_answer("cloudflare/clef-flash", &empty).is_err());
+    }
 }

@@ -14,7 +14,6 @@
 5 crates/loker-core/src/visa_text.rs
 1 crates/loker-core/tests/role.rs
 1 crates/loker-core/tests/visa.rs
-2 crates/loker-sources/src/jev.rs
 3 crates/loker-sources/src/lib.rs
 1 crates/loker/src/main.rs
 2 crates/loker/tests/e2e.rs
