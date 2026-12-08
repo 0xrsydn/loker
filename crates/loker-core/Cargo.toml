@@ -23,4 +23,5 @@ toml = "1"
 url = "2.5.8"
 
 [dev-dependencies]
+ephyra = "0.0.1"
 proptest = "1"

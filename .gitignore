@@ -6,6 +6,7 @@
 /.direnv
 /.loker-dev
 __pycache__/
+.ephyra/
 eval/**/*.log
 .amp/portals/*
 /.mcp.json
