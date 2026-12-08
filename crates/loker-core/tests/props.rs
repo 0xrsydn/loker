@@ -591,6 +591,20 @@ fn fts5_search_never_errors_on_arbitrary_queries() {
         .unwrap();
         s
     });
+    for q in ["rust\0backend", "\0", "\"\0\""] {
+        assert!(
+            rt.block_on(search_jobs(
+                &store,
+                SearchParams {
+                    q: q.into(),
+                    any_word: false,
+                    limit: Some(10),
+                    ..Default::default()
+                },
+            ))
+            .is_ok()
+        );
+    }
     let make = |g: &mut Source| (gen_small_text(g), g.bool());
     let report = check(&cfg(250), make, |(q, any_word)| {
         rt.block_on(search_jobs(

@@ -1780,7 +1780,8 @@ fn row_to_job(r: &sqlx::sqlite::SqliteRow) -> anyhow::Result<Job> {
 /// Quote every word so user input can never break FTS5 syntax.
 fn fts_query(q: &str, any_word: bool) -> Option<String> {
     let terms: Vec<String> = q
-        .split_whitespace()
+        .split(|c: char| c.is_whitespace() || c == '\0')
+        .filter(|t| !t.is_empty())
         .map(|t| format!("\"{}\"", t.replace('"', "\"\"")))
         .collect();
     let sep = if any_word { " OR " } else { " " };
