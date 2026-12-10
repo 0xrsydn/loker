@@ -22,6 +22,7 @@
               (pkgs.lib.hasSuffix ".sql" path)
               || (pkgs.lib.hasInfix "/schema" path)
               || (pkgs.lib.hasSuffix ".lkrm" path)
+              || (pkgs.lib.hasInfix "/crates/loker/skill" path)
               || (craneLib.filterCargoSources path type);
           };
           commonArgs = {
