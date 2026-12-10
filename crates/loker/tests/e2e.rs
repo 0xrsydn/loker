@@ -1443,6 +1443,56 @@ fn every_source_is_named_in_the_schema_and_the_help() {
     );
 }
 
+fn help_of(path: &[&str]) -> Option<String> {
+    let out = Command::new(env!("CARGO_BIN_EXE_loker"))
+        .args(path)
+        .arg("--help")
+        .output()
+        .unwrap();
+    out.status
+        .success()
+        .then(|| String::from_utf8(out.stdout).unwrap())
+}
+
+#[test]
+fn the_skill_and_the_help_name_what_exists() {
+    let discover = help_of(&["discover"]).unwrap().to_lowercase();
+    for ats in loker_core::board::Ats::ALL {
+        assert!(
+            discover.contains(ats.as_str()),
+            "`discover --help` leaves out {}",
+            ats.as_str()
+        );
+    }
+
+    let skill = Command::new(env!("CARGO_BIN_EXE_loker"))
+        .args(["skill", "show"])
+        .env("LOKER_HOME", "/nonexistent/loker-skill")
+        .output()
+        .unwrap();
+    assert!(skill.status.success(), "`skill show` needs no home");
+    let skill = String::from_utf8(skill.stdout).unwrap();
+    assert!(skill.starts_with("---\nname: loker\n"));
+    let mut commands = 0;
+    for span in skill.split('`').skip(1).step_by(2) {
+        let words: Vec<&str> = span.split_whitespace().collect();
+        if words.first() != Some(&"loker") || words.get(1) == Some(&"help") {
+            continue;
+        }
+        let path: Vec<&str> = words[1..]
+            .iter()
+            .copied()
+            .take_while(|w| w.chars().all(|c| c.is_ascii_lowercase()))
+            .collect();
+        let help = help_of(&path).unwrap_or_else(|| panic!("the skill names `{span}`"));
+        for flag in words.iter().filter(|w| w.starts_with("--")) {
+            assert!(help.contains(flag), "the skill names `{span}`");
+        }
+        commands += usize::from(!path.is_empty());
+    }
+    assert!(commands >= 10, "the skill names {commands} commands");
+}
+
 #[test]
 fn config_drives_ingest_all_and_verify() {
     let stub = stub();

@@ -16,7 +16,8 @@ use serde::Serialize;
 #[command(
     name = "loker",
     version,
-    about = "Self-hosted job aggregator: eligibility-aware search for humans and agents"
+    about = "Self-hosted job aggregator: eligibility-aware search for humans and agents",
+    after_help = "`loker help <command>` shows a command's options; `loker skill show` explains how the commands fit together."
 )]
 struct Cli {
     #[command(subcommand)]
@@ -184,6 +185,17 @@ enum Command {
     },
     /// Serve the MCP tools over stdio (for Claude Code, Cursor, etc.).
     Mcp,
+    /// The agent skill: what loker is and how its commands fit together.
+    Skill {
+        #[command(subcommand)]
+        command: SkillCommand,
+    },
+}
+
+#[derive(Subcommand)]
+enum SkillCommand {
+    /// Print the skill (a SKILL.md) for an agent to read or save.
+    Show,
 }
 
 #[derive(Subcommand)]
@@ -246,6 +258,13 @@ async fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
     if let Command::Schema { out } = &cli.command {
         return write_schemas(out.as_deref());
+    }
+    if let Command::Skill {
+        command: SkillCommand::Show,
+    } = &cli.command
+    {
+        print!("{}", include_str!("../skill/SKILL.md"));
+        return Ok(());
     }
     let app = App::open(&loker_home()?).await?;
 
@@ -500,7 +519,9 @@ async fn main() -> anyhow::Result<()> {
                 std::process::exit(1);
             }
         }
-        Command::Schema { .. } => unreachable!("handled before opening the store"),
+        Command::Schema { .. } | Command::Skill { .. } => {
+            unreachable!("handled before opening the store")
+        }
         Command::Mcp => loker::mcp::serve_stdio(Arc::new(app)).await?,
     }
     Ok(())

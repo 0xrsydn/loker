@@ -43,6 +43,7 @@ crates/loker-core/       domain and rules, no network
 crates/loker-sources/    adapters: fetch + transform per source, fetch_batch, verify; discover, commoncrawl, websearch;
                          decisions (role answers from OpenRouter's Decisions API: [providers.decisions], old name [providers.jev])
 crates/loker/            App facade, CLI (main.rs), MCP (mcp.rs), tests/e2e.rs
+  skill/SKILL.md         the agent skill `loker skill show` prints; a test checks every command and flag it names
 schema/v1/               JSON Schemas generated from the api types
 contrib/systemd/         unattended ingest service + timer
 eval/search/             manual search-ranking eval (Python, LLM-judged); not in CI

@@ -42,6 +42,7 @@ cargo run -- search --country ID --offset 20   # next page (each page reports it
 cargo run -- sources eval                     # coverage, overlap, blocked merges, conflicts, closed jobs
 cargo run -- verify                           # live check of every configured source; non-zero exit on failure
 cargo run -- stats
+cargo run -- skill show                       # a SKILL.md for agents: what loker is and how its commands fit together
 ```
 
 ### Running it unattended
