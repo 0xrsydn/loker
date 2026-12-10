@@ -45,11 +45,13 @@ enum Command {
         /// Every job on this employer board is remote; its locations are where you can be based.
         #[arg(long)]
         remote: bool,
+        /// Print the contract JSON instead of text.
         #[arg(long)]
         json: bool,
     },
     /// Search stored jobs: every word first, then partial matches.
     Search {
+        /// Words to look for; with none, every job the filters keep.
         query: Vec<String>,
         /// Only jobs open to someone based in this country (ISO code or name).
         #[arg(long)]
@@ -57,6 +59,7 @@ enum Command {
         /// Your UTC offset in hours, e.g. 7 or -5 or 5.5.
         #[arg(long, allow_hyphen_values = true)]
         tz: Option<f64>,
+        /// Maximum results, default 20, from 1 to 100.
         #[arg(long)]
         limit: Option<u32>,
         /// Skip this many results (the previous page's "next offset").
@@ -97,6 +100,7 @@ enum Command {
     },
     /// Show full details for job ids from a search.
     Get {
+        /// Job ids (`j_...`) as a search prints them, at most 100.
         ids: Vec<String>,
         /// Include the verdict for someone based in this country.
         #[arg(long)]
@@ -104,6 +108,7 @@ enum Command {
         /// Your UTC offset in hours.
         #[arg(long, allow_hyphen_values = true)]
         tz: Option<f64>,
+        /// Print the contract JSON instead of text.
         #[arg(long)]
         json: bool,
     },
@@ -119,11 +124,13 @@ enum Command {
     },
     /// Show what is stored.
     Stats {
+        /// Print the contract JSON instead of text.
         #[arg(long)]
         json: bool,
     },
     /// The role vocabulary: families, roles and modifiers for --role.
     Roles {
+        /// Print the contract JSON instead of text.
         #[arg(long)]
         json: bool,
         #[command(subcommand)]
@@ -146,6 +153,7 @@ enum Command {
         /// Check at most this many unchecked boards (default: all; 0 checks none).
         #[arg(long)]
         check: Option<u32>,
+        /// Print the contract JSON instead of text.
         #[arg(long)]
         json: bool,
     },
@@ -154,6 +162,7 @@ enum Command {
     Verify {
         /// Sources to check (default: the enabled sources in config.toml, or every source in the store without one).
         sources: Vec<String>,
+        /// Print the contract JSON instead of text.
         #[arg(long)]
         json: bool,
     },
@@ -163,11 +172,13 @@ enum Command {
         /// Also fetch every enabled source live (as `verify`).
         #[arg(long)]
         live: bool,
+        /// Print the contract JSON instead of text.
         #[arg(long)]
         json: bool,
     },
     /// Print the v1 contract's JSON Schemas, or write them to a directory.
     Schema {
+        /// Write one file per schema into this directory instead of printing them.
         #[arg(long)]
         out: Option<std::path::PathBuf>,
     },
@@ -203,6 +214,7 @@ enum RolesCommand {
         /// Ask the remote Decisions model for every active job, ignoring local confidence thresholds.
         #[arg(long, alias = "all-jev")]
         all_remote: bool,
+        /// Print the contract JSON instead of text.
         #[arg(long)]
         json: bool,
     },
@@ -212,6 +224,7 @@ enum RolesCommand {
 enum SourcesCommand {
     /// Per-source coverage, overlap, blocked merges and eligibility conflicts.
     Eval {
+        /// Print the contract JSON instead of text.
         #[arg(long)]
         json: bool,
     },
