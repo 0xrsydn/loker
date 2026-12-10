@@ -129,7 +129,7 @@ enum Command {
         #[command(subcommand)]
         command: Option<RolesCommand>,
     },
-    /// Find company boards (Ashby, Greenhouse, Lever), then ask each new one's ATS whether it exists and has jobs.
+    /// Find company boards (Ashby, Greenhouse, Lever, Recruitee, SmartRecruiters, Workable), then ask each new one's ATS whether it exists and has jobs.
     Discover {
         /// `commoncrawl` (Common Crawl's URL index), `exa` or `parallel` (web search; needs EXA_API_KEY or PARALLEL_API_KEY), or a file of board URLs or ids (`ashby:<slug>`), one per line.
         #[arg(long, default_value = "commoncrawl")]
@@ -140,7 +140,7 @@ enum Command {
         /// Read a crawl, or send a search query, again although an earlier run did.
         #[arg(long)]
         again: bool,
-        /// With exa or parallel: a search, repeatable; up to 100 results each, a third per ATS, about $0.10 (default: a dozen roles and sectors).
+        /// With exa or parallel: a search, repeatable; up to 100 results each, shared between the ATSs (one search per ATS), under $0.20; describe the companies wanted, not keywords (default: a dozen roles and sectors).
         #[arg(long = "query")]
         queries: Vec<String>,
         /// Check at most this many unchecked boards (default: all; 0 checks none).

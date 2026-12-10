@@ -532,8 +532,9 @@ Combinator's 429.
   failure. A block's sort key (SURT) is lower-cased, so the board comes from
   each record's `url`, which keeps Lever's case. A crawl is read once
   (`discovery_runs`).
-- **Exa and Parallel** (board finders; `websearch.rs`): three POSTs per
-  query, one per ATS, sharing 100 results (34, 33, 33), each limited to that
+- **Exa and Parallel** (board finders; `websearch.rs`): one POST per
+  ATS for each query, sharing 100 results (20 for Ashby, 16 for each other
+  ATS), each limited to that
   ATS's hosts (Exa takes the board hostnames; Parallel takes the apex
   domain, which matches its subdomains, and
   answered 402 when measured, so only its stubbed shape is tested). Each
@@ -548,9 +549,9 @@ Combinator's 429.
   newest first, then its live boards by job count, cut to the engine's cap
   per request, as one path per board on its main host
   (`websearch::board_path`). One search per ATS is what makes the cap go
-  far: three lists hold about 2,700 boards (all of Lever's) for the same
+  far: with three ATSs, three lists held about 2,700 boards (all of Lever's) for the same
   cost, since both engines charge by result. It also stops Exa's lean
-  to Ashby from crowding out the other two. A board on another
+  to Ashby from crowding out the others. A board on another
   host (`boards.greenhouse.io`) can still come back; it's only counted
   again. Excluding helps more than it seems: the boards searches find are
   the ones they find again, while most crawl-only boards never come up.
