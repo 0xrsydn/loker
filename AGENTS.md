@@ -119,6 +119,10 @@ dev database with `cp eval/role/snapshot.db .loker-dev/loker.db`.
   test for a pure rule, and a test to pin a fixed bug. No per-function test
   suites and no snapshot tests.
 
+| Rule | What enforces it |
+|---|---|
+| A `match self` in `impl Source` names every variant | `lint/source_arms.py --check`, in `nix flake check`. A `_` arm is how Y Combinator was treated as remote-only. |
+
 ## Changes and commits
 
 - One commit per scoped change, Conventional Commits style (`feat:`, `fix:`,
