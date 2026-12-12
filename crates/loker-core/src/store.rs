@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 use std::str::FromStr;
 use std::time::Duration;
@@ -89,6 +89,14 @@ const SCOPE_COUNTS: &str = "SELECT scope, count(*) AS n FROM canonical_jobs WHER
 const LAST_COMPLETED_RUN: &str =
     "SELECT completed_at FROM ingestion_runs WHERE status = 'completed' ORDER BY id DESC LIMIT 1";
 const JOB_STATUS: &str = "SELECT status, closed_at FROM canonical_jobs WHERE id = ?";
+const MERGED_INTO: &str = "SELECT m.into_id FROM merged_jobs m
+     JOIN canonical_jobs c ON c.id = m.into_id WHERE m.id = ?";
+const RECORD_MERGE: &str = "INSERT OR REPLACE INTO merged_jobs (id, into_id, merged_at)
+     SELECT ?1, COALESCE((SELECT into_id FROM merged_jobs WHERE id = ?2
+                          AND NOT EXISTS (SELECT 1 FROM canonical_jobs WHERE id = ?2)), ?2), ?3
+     WHERE NOT EXISTS (SELECT 1 FROM canonical_jobs WHERE id = ?1)";
+const REPOINT_MERGES: &str = "UPDATE merged_jobs SET into_id = ?2
+     WHERE into_id = ?1 AND NOT EXISTS (SELECT 1 FROM canonical_jobs WHERE id = ?1)";
 
 static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations");
 
@@ -359,7 +367,13 @@ impl Store {
             .fetch_optional(&self.pool)
             .await?;
         Ok(match row {
-            None => JobStatus::Unknown,
+            None => {
+                let into: Option<String> = sqlx::query_scalar(MERGED_INTO)
+                    .bind(id)
+                    .fetch_optional(&self.pool)
+                    .await?;
+                into.map_or(JobStatus::Unknown, |into| JobStatus::Merged { into })
+            }
             Some((status, _)) if status == "active" => JobStatus::Live,
             Some((_, closed_at)) => JobStatus::Closed {
                 closed_at: closed_at
@@ -815,13 +829,17 @@ impl Store {
         }
 
         let mut ambiguous_keys = BTreeSet::new();
+        let mut merged = BTreeMap::new();
         for key in &touched_keys {
-            if !recluster(&mut tx, key, &ts, &mut rebuild).await? {
+            if !recluster(&mut tx, key, &ts, &mut rebuild, &mut merged).await? {
                 ambiguous_keys.insert(key.clone());
             }
         }
         for cid in &rebuild {
             rebuild_canonical(&mut tx, cid, &ts).await?;
+        }
+        for (from, into) in &merged {
+            record_merge(&mut tx, from, into, &ts).await?;
         }
 
         for (source_job_id, key) in &changed {
@@ -1389,6 +1407,7 @@ impl Store {
 pub enum JobStatus {
     Live,
     Closed { closed_at: Option<DateTime<Utc>> },
+    Merged { into: String },
     Unknown,
 }
 
@@ -1553,6 +1572,7 @@ async fn recluster(
     key: &(String, String),
     ts: &str,
     rebuild: &mut BTreeSet<String>,
+    merged: &mut BTreeMap<String, String>,
 ) -> anyhow::Result<bool> {
     let members: Vec<Member> = sqlx::query_as::<_, (String, String, String)>(LISTINGS_OF_KEY)
         .bind(&key.0)
@@ -1573,6 +1593,7 @@ async fn recluster(
             for m in moves.iter().map(|&i| &members[i]) {
                 relink(conn, &m.source_id, &m.source_job_id, into).await?;
                 rebuild.insert(m.canonical_id.clone());
+                merged.insert(m.canonical_id.clone(), into.clone());
             }
             rebuild.insert(into.clone());
         }
@@ -1587,6 +1608,26 @@ async fn recluster(
         }
     }
     Ok(!plan.is_ambiguous())
+}
+
+async fn record_merge(
+    conn: &mut SqliteConnection,
+    from: &str,
+    into: &str,
+    ts: &str,
+) -> anyhow::Result<()> {
+    sqlx::query(RECORD_MERGE)
+        .bind(from)
+        .bind(into)
+        .bind(ts)
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query(REPOINT_MERGES)
+        .bind(from)
+        .bind(into)
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
 }
 
 async fn mark_gone(
@@ -1653,6 +1694,10 @@ async fn new_canonical(
         n += 1;
         id = job_id(&format!("{seed}\n{n}"));
     }
+    sqlx::query("DELETE FROM merged_jobs WHERE id = ?")
+        .bind(&id)
+        .execute(&mut *conn)
+        .await?;
     sqlx::query(
         "INSERT INTO canonical_jobs (id, job, content_hash, first_seen, last_seen, merge_stamp)
          VALUES (?, ?, '', ?, ?, ?)",
@@ -2205,6 +2250,8 @@ mod plans {
             (SCOPE_COUNTS, "COVERING INDEX canonical_jobs_listing"),
             (LAST_RUNS, "COVERING INDEX ingestion_runs_source"),
             (JOB_STATUS, "sqlite_autoindex_canonical_jobs_1 (id=?)"),
+            (MERGED_INTO, "sqlite_autoindex_merged_jobs_1 (id=?)"),
+            (REPOINT_MERGES, "merged_jobs_into (into_id=?)"),
             (
                 LISTING_OF_ID,
                 "sqlite_autoindex_source_jobs_1 (source_id=? AND source_job_id=?)",

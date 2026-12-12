@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use common::{days, ingest, ingest_at, job, t0};
 use loker_core::api::{GetJobsParams, Hit, SearchParams, View, get_jobs, search_jobs, stats};
-use loker_core::model::{NewJob, Scope};
+use loker_core::model::{Job, NewJob, Scope};
 use loker_core::store::{JobStatus, Pass, ReadOnlyError, SchemaMismatch, Store};
 
 fn db(name: &str) -> PathBuf {
@@ -214,7 +214,10 @@ async fn a_read_only_open_refuses_another_versions_schema() {
     std::fs::create_dir_all(empty.parent().unwrap()).unwrap();
     std::fs::write(&empty, "").unwrap();
     match Store::open_read_only(&empty, 1).await.err() {
-        Some(ReadOnlyError::Schema(m)) => assert_eq!(m.missing.len(), 14),
+        Some(ReadOnlyError::Schema(m)) => {
+            assert!(m.missing.len() >= 15);
+            assert_eq!(m.missing, (1..=m.missing.len() as i64).collect::<Vec<_>>());
+        }
         other => panic!("{other:?}"),
     }
 
@@ -292,9 +295,16 @@ async fn the_data_version_is_the_last_completed_ingest() {
     assert_eq!(ro.data_version().await.unwrap(), Some(second));
 }
 
-#[tokio::test]
-async fn a_job_id_is_live_closed_or_unknown() {
-    let path = db("ro-status");
+fn id_of(jobs: &[Job], url: &str) -> String {
+    jobs.iter()
+        .find(|j| j.sources.iter().any(|x| x.url.ends_with(url)))
+        .unwrap()
+        .id
+        .clone()
+}
+
+async fn unblocked_merge(name: &str) -> (Store, PathBuf, [String; 3]) {
+    let path = db(name);
     let s = Store::open(&path).await.unwrap();
     let legal = |source: &str, id: &str, scope| {
         job(source, id, "Binance", "Legal Project Manager", scope, 0.5)
@@ -313,26 +323,20 @@ async fn a_job_id_is_live_closed_or_unknown() {
         false,
     )
     .await;
-    let id_of = |jobs: &[loker_core::model::Job], url: &str| {
-        jobs.iter()
-            .find(|j| j.sources.iter().any(|x| x.url.ends_with(url)))
-            .unwrap()
-            .id
-            .clone()
-    };
     let before = s.search("legal", None, 10, 0).await.unwrap();
     assert_eq!(
         before.len(),
         3,
         "two listings from one board block the merge"
     );
-    let (g1, g2, h1) = (
-        id_of(&before, "/g1"),
-        id_of(&before, "/g2"),
-        id_of(&before, "/h1"),
-    );
-
+    let ids = ["/g1", "/g2", "/h1"].map(|url| id_of(&before, url));
     ingest_at(&s, "greenhouse:binance", &gh(&["g1"]), days(2), true).await;
+    (s, path, ids)
+}
+
+#[tokio::test]
+async fn a_job_id_is_live_closed_merged_or_unknown() {
+    let (s, path, [g1, g2, h1]) = unblocked_merge("ro-status").await;
     s.close().await;
 
     let ro = Store::open_read_only(&path, 1).await.unwrap();
@@ -345,11 +349,93 @@ async fn a_job_id_is_live_closed_or_unknown() {
     );
     assert_eq!(
         ro.job_status(&h1).await.unwrap(),
-        JobStatus::Unknown,
-        "a job merged into an older one keeps no record of where it went"
+        JobStatus::Merged { into: g1 },
+        "closing g2 unblocks the merge, which keeps the older job"
     );
     assert_eq!(
         ro.job_status("j_0000000000").await.unwrap(),
         JobStatus::Unknown
     );
+}
+
+#[tokio::test]
+async fn a_merged_id_follows_its_job_when_that_closes() {
+    let (s, _, [g1, _, h1]) = unblocked_merge("ro-merged-closed").await;
+    ingest_at(&s, "jobicy", &[], days(40), false).await;
+    assert_eq!(
+        s.job_status(&g1).await.unwrap(),
+        JobStatus::Closed {
+            closed_at: Some(days(40))
+        }
+    );
+    assert_eq!(
+        s.job_status(&h1).await.unwrap(),
+        JobStatus::Merged { into: g1 }
+    );
+}
+
+#[tokio::test]
+async fn a_chain_of_merges_resolves_to_the_last_survivor() {
+    let path = db("ro-chain");
+    let s = Store::open(&path).await.unwrap();
+    let acme =
+        |source: &str, id: &str, title: &str| job(source, id, "Acme", title, Scope::Worldwide, 0.8);
+    ingest_at(
+        &s,
+        "greenhouse:acme",
+        &[acme("greenhouse:acme", "g1", "Dev")],
+        t0(),
+        false,
+    )
+    .await;
+    ingest_at(
+        &s,
+        "himalayas",
+        &[acme("himalayas", "h1", "Developer")],
+        days(1),
+        false,
+    )
+    .await;
+    ingest_at(
+        &s,
+        "jobicy",
+        &[acme("jobicy", "j1", "Engineer")],
+        days(2),
+        false,
+    )
+    .await;
+    let all = s.search("", None, 10, 0).await.unwrap();
+    let [c, b, a] = ["/g1", "/h1", "/j1"].map(|url| id_of(&all, url));
+    assert_eq!(all.len(), 3);
+
+    ingest_at(
+        &s,
+        "jobicy",
+        &[acme("jobicy", "j1", "Developer")],
+        days(3),
+        false,
+    )
+    .await;
+    assert_eq!(
+        s.job_status(&a).await.unwrap(),
+        JobStatus::Merged { into: b.clone() }
+    );
+
+    ingest_at(
+        &s,
+        "greenhouse:acme",
+        &[acme("greenhouse:acme", "g1", "Developer")],
+        days(4),
+        false,
+    )
+    .await;
+    assert_eq!(s.search("", None, 10, 0).await.unwrap().len(), 1);
+    for merged in [&a, &b] {
+        assert_eq!(
+            s.job_status(merged).await.unwrap(),
+            JobStatus::Merged { into: c.clone() },
+            "{merged}"
+        );
+    }
+    assert_eq!(s.job_status(&c).await.unwrap(), JobStatus::Live);
 }

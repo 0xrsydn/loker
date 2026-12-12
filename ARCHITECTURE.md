@@ -558,10 +558,16 @@ Combinator's 429.
 
 **Ids.** A canonical id is `j_` plus a hash of the first listing's source and
 id, assigned once and never recomputed.
-A merge keeps the oldest job's id and deletes the others, with no record of
-where they went, so `Store::job_status` answers `Live` (active), `Closed`
-(with `closed_at`) or `Unknown`, and an id merged away reads `Unknown`.
-Telling it apart would need a table of merged ids, written by the merge.
+A merge keeps the oldest job's id and deletes the others; `merged_jobs`
+(migration 0015) records where each deleted id went, written by
+`Store::ingest` once the merged job's row is gone. Its target is always the
+surviving job: a later merge of the survivor repoints the rows that named it,
+so a lookup is two keyed reads however long the chain. A deleted id that is
+assigned again drops its row. `Store::job_status` answers `Live` (active),
+`Closed` (with `closed_at`), `Merged { into }` (the survivor, which may itself
+be closed) or `Unknown`. Ids merged away before 0015 have no row and read
+`Unknown`, as do jobs deleted with no listing left (`merge_pending`,
+`rebuild_pending`), which name no survivor.
 
 **Read-only replicas.** `Store::open_read_only(path, readers)` serves a copy
 of the database that another machine writes and `sqlite3_rsync` refreshes. It

@@ -309,7 +309,7 @@ else keeps up to date (a `sqlite3_rsync` replica) for reading only: a pool of
 `readers` connections, no migrations, nothing written, and no config.toml or
 home needed. It refuses a database written by another version of loker, and
 adds `data_version` (when the last ingest finished) and `job_status` (live,
-closed or unknown) to the read methods. ARCHITECTURE.md has the details.
+closed, merged into another job, or unknown) to the read methods. ARCHITECTURE.md has the details.
 
 The v1 contract is committed as JSON Schemas in `schema/v1/` (`loker schema
 --out schema/v1` regenerates them); a test fails if the code and the committed
