@@ -98,6 +98,14 @@ const RECORD_MERGE: &str = "INSERT OR REPLACE INTO merged_jobs (id, into_id, mer
 const REPOINT_MERGES: &str = "UPDATE merged_jobs SET into_id = ?2
      WHERE into_id = ?1 AND NOT EXISTS (SELECT 1 FROM canonical_jobs WHERE id = ?1)";
 
+const JOB_JSON: &str = "SELECT job FROM canonical_jobs WHERE id = ?";
+const LIVE_SOURCES: &str = "WITH RECURSIVE s(id) AS (
+       SELECT min(source_id) FROM source_jobs WHERE status = 'live'
+       UNION ALL
+       SELECT (SELECT min(source_id) FROM source_jobs WHERE status = 'live' AND source_id > s.id)
+       FROM s WHERE s.id IS NOT NULL)
+     SELECT count(id) FROM s";
+
 static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations");
 
 macro_rules! sources_col {
@@ -381,6 +389,24 @@ impl Store {
                     .transpose()?,
             },
         })
+    }
+
+    pub async fn job_description(&self, id: &str) -> anyhow::Result<Option<String>> {
+        let job: Option<String> = sqlx::query_scalar(JOB_JSON)
+            .bind(id)
+            .fetch_optional(&self.pool)
+            .await?;
+        Ok(job
+            .map(|j| serde_json::from_str::<NewJob>(&j))
+            .transpose()?
+            .and_then(|j| j.description_md))
+    }
+
+    pub async fn live_source_count(&self) -> anyhow::Result<u32> {
+        let n: i64 = sqlx::query_scalar(LIVE_SOURCES)
+            .fetch_one(&self.pool)
+            .await?;
+        Ok(n as u32)
     }
 
     async fn derive_pending(&self) -> anyhow::Result<()> {
@@ -2250,6 +2276,7 @@ mod plans {
             (SCOPE_COUNTS, "COVERING INDEX canonical_jobs_listing"),
             (LAST_RUNS, "COVERING INDEX ingestion_runs_source"),
             (JOB_STATUS, "sqlite_autoindex_canonical_jobs_1 (id=?)"),
+            (JOB_JSON, "sqlite_autoindex_canonical_jobs_1 (id=?)"),
             (MERGED_INTO, "sqlite_autoindex_merged_jobs_1 (id=?)"),
             (REPOINT_MERGES, "merged_jobs_into (into_id=?)"),
             (
@@ -2296,5 +2323,20 @@ mod plans {
         .map(|r| r.get("detail"))
         .collect();
         assert_eq!(plan, ["SCAN ingestion_runs"], "{LAST_COMPLETED_RUN}");
+        let plan: Vec<String> = sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+            "EXPLAIN QUERY PLAN {LIVE_SOURCES}"
+        )))
+        .fetch_all(&store.pool)
+        .await
+        .unwrap()
+        .iter()
+        .map(|r| r.get("detail"))
+        .collect();
+        assert!(
+            plan.iter()
+                .filter(|l| l.contains("source_jobs"))
+                .all(|l| l.contains("COVERING INDEX source_jobs_live (status=?")),
+            "{LIVE_SOURCES}\n{plan:#?}"
+        );
     }
 }

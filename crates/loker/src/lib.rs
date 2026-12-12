@@ -50,6 +50,14 @@ impl App {
         Ok(self.store.job_status(id).await?)
     }
 
+    pub async fn job_description(&self, id: &str) -> api::Result<Option<String>> {
+        Ok(self.store.job_description(id).await?)
+    }
+
+    pub async fn live_source_count(&self) -> api::Result<u32> {
+        Ok(self.store.live_source_count().await?)
+    }
+
     pub async fn close(&self) {
         self.store.close().await;
     }

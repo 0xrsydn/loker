@@ -439,3 +439,38 @@ async fn a_chain_of_merges_resolves_to_the_last_survivor() {
     }
     assert_eq!(s.job_status(&c).await.unwrap(), JobStatus::Live);
 }
+
+#[tokio::test]
+async fn a_read_only_open_reads_a_jobs_stored_description() {
+    let path = written("ro-description").await;
+    let ro = Store::open_read_only(&path, 1).await.unwrap();
+    let all = ro.search("", None, 10, 0).await.unwrap();
+    let (backend, designer) = (id_of(&all, "/b1"), id_of(&all, "/d1"));
+    assert_eq!(
+        ro.job_description(&backend).await.unwrap().as_deref(),
+        Some("- 5+ years of experience with Go")
+    );
+    assert_eq!(ro.job_description(&designer).await.unwrap(), None);
+    assert_eq!(ro.job_description("j_0000000000").await.unwrap(), None);
+}
+
+#[tokio::test]
+async fn the_live_source_count_is_the_sources_with_a_live_listing() {
+    let path = db("ro-sources");
+    let s = Store::open(&path).await.unwrap();
+    assert_eq!(s.live_source_count().await.unwrap(), 0);
+    let at = |source: &str, id: &str| job(source, id, "Acme", id, Scope::Worldwide, 0.8);
+    ingest(&s, "jobicy", &[at("jobicy", "j1"), at("jobicy", "j2")]).await;
+    ingest(&s, "greenhouse:acme", &[at("greenhouse:acme", "g1")]).await;
+    ingest(&s, "ashby:acme", &[at("ashby:acme", "a1")]).await;
+    assert_eq!(s.live_source_count().await.unwrap(), 3);
+    ingest_at(&s, "himalayas", &[at("himalayas", "h1")], days(40), false).await;
+    s.close().await;
+
+    let ro = Store::open_read_only(&path, 1).await.unwrap();
+    assert_eq!(
+        ro.live_source_count().await.unwrap(),
+        1,
+        "the other sources' listings went stale"
+    );
+}

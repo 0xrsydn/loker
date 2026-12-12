@@ -1101,6 +1101,19 @@ async fn a_read_only_app_needs_only_the_database() {
         app.job_status("j_0000000000").await.unwrap(),
         loker_core::store::JobStatus::Unknown
     );
+    let writer = cli["jobs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|j| j["title"] == "Writer")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap();
+    assert_eq!(
+        app.job_description(writer).await.unwrap().as_deref(),
+        Some("Words.")
+    );
+    assert_eq!(app.live_source_count().await.unwrap(), 2);
     let version = app.data_version().await.unwrap();
     assert!(version.is_some());
     home.ingest("jobicy");

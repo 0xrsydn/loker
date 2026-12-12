@@ -591,7 +591,14 @@ already exist (`tests/read_only.rs`). A writing connection that closes last,
 such as the sync's, deletes them, so give the server a directory it can write. A read-only connection never checkpoints, so the
 `-wal` it leaves stays empty. `Store::data_version` is the `completed_at` of
 the newest completed ingest run, read from the newest row back: a cache key
-and the data's age. A failed run doesn't move it; nor does `loker roles
+and the data's age. `Store::job_description` returns a job's stored
+description (`NewJob::description_md`), which no `Job` view carries:
+Markdown that `htmd` (pure mode) made from the source's HTML, with GFM
+tables; text `<` is escaped as `\<`, but link and image URLs pass through
+as written (`javascript:` included), so render and sanitize it as untrusted.
+`Store::live_source_count` counts the sources (a company board or an
+aggregator feed) with a live listing, by one index seek per source; the
+`boards` table counts only discovered boards, ingested or not. A failed run doesn't move it; nor does `loker roles
 enrich` on its own, whose changes show with the next ingest.
 
 ## Changing things
