@@ -40,7 +40,7 @@ crates/loker-core/       domain and rules, no network
   src/config.rs          $LOKER_HOME/config.toml
   migrations/            SQL migrations, embedded at compile time
   tests/                 dedup, lifecycle, search, storage, read_only
-crates/loker-sources/    adapters: fetch + transform per source, fetch_batch, verify; discover, commoncrawl, websearch;
+crates/loker-sources/    adapters: fetch + transform per source, fetch_batch, verify; markup (HTML to Markdown fixes); discover, commoncrawl, websearch;
                          decisions (role answers from OpenRouter's Decisions API: [providers.decisions], old name [providers.jev])
 crates/loker/            App facade, CLI (main.rs), MCP (mcp.rs), tests/e2e.rs
   skill/SKILL.md         the agent skill `loker skill show` prints; a test checks every command and flag it names

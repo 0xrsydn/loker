@@ -469,7 +469,13 @@ Combinator's 429.
   `remote` and `hybrid` flags, which it often contradicts. A remote posting
   takes the same rule as a remote Recruitee offer.
 - *Remote OK:* the first array element is a legal notice. Salaries are USD a
-  year, 0 means not given, and the pay bounds drop junk values.
+  year, 0 means not given, and the pay bounds drop junk values. Most of its
+  text is UTF-8 read as Latin-1 ("Weâ\u{80}\u{99}re", "dafÃ¼r"; 163 of 196
+  listings on 2026-12-10), so every field is repaired first
+  (`markup::utf8_read_as_latin1`: a Latin-1 lead character and its
+  continuation characters that decode as one UTF-8 character). It appends
+  "Please mention the word \*\*WORD\*\*" to every description, and a few
+  descriptions arrive as escaped HTML or with a literal `\n` between tags.
 - *We Work Remotely:* RSS. The all-jobs feed holds only about ten of each
   category's newest, so each category feed is read too and merged by guid;
   a failing category feed is skipped (its slug may have changed), the
@@ -559,6 +565,21 @@ Combinator's 429.
   host (`boards.greenhouse.io`) can still come back; it's only counted
   again. Excluding helps more than it seems: the boards searches find are
   the ones they find again, while most crawl-only boards never come up.
+
+**Descriptions.** `html_to_md` turns a source's HTML into Markdown with
+`htmd`, which escapes Markdown characters in text. Employers type Markdown
+into HTML fields too, so three rules in `markup.rs` run around it: HTML that
+starts escaped (`&lt;p&gt;`) is unescaped up to its first real tag; a
+literal `\n` after a closing tag and before the next tag is dropped; and in
+the Markdown, a line's `\-` list marker is unescaped, as is a pair of `\*\*`
+or `\*\*\*` runs on one line that opens before a word and closes after one.
+A lone or spaced `\*` (footnotes, "m/w/\*"), a line-leading `\*` (footnote or
+bullet), `\#` (hashtags) and `\_` stay escaped, and so does a Markdown link,
+which a source's autolinking has usually broken already. On the 2026-12-10
+database 256 of 3,903 live descriptions changed and the rest stayed byte for
+byte. Descriptions are read only at ingest, so stored listings take a change
+here when their source is ingested again (the listing's hash changes);
+listings no longer in a feed keep their text until they close.
 
 **Ids.** A canonical id is `j_` plus a hash of the first listing's source and
 id, assigned once and never recomputed.

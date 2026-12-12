@@ -6,6 +6,7 @@ pub mod greenhouse;
 pub mod himalayas;
 pub mod jobicy;
 pub mod lever;
+pub mod markup;
 pub mod recruitee;
 pub mod remoteok;
 pub mod smartrecruiters;
@@ -970,7 +971,11 @@ where
 
 fn html_to_md(html: Option<&str>) -> anyhow::Result<Option<String>> {
     match html.map(str::trim).filter(|h| !h.is_empty()) {
-        Some(h) => Ok(Some(htmd::convert(h)?)),
+        Some(h) => {
+            let h = markup::unwrap_escaped_html(h);
+            let h = markup::drop_escaped_newlines(&h);
+            Ok(Some(markup::employer_markdown(&htmd::convert(&h)?)))
+        }
         None => Ok(None),
     }
 }
