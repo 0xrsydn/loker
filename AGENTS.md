@@ -35,11 +35,11 @@ crates/loker-core/       domain and rules, no network
   src/classify.rs        which role a job is: title, then category, then description
   src/role_model.rs      local role classifier (TF-IDF, int8 weights) read from an LKRM file
   data/                  role-model-v1.lkrm, built into the binary; eval/role/train_local.py writes it
-  src/store.rs           SQLite: ingest, liveness, search, eval
+  src/store.rs           SQLite: ingest, liveness, search, eval; open_read_only for a replica
   src/api.rs             the typed v1 contract every interface returns
   src/config.rs          $LOKER_HOME/config.toml
   migrations/            SQL migrations, embedded at compile time
-  tests/                 dedup, lifecycle, search, storage
+  tests/                 dedup, lifecycle, search, storage, read_only
 crates/loker-sources/    adapters: fetch + transform per source, fetch_batch, verify; discover, commoncrawl, websearch;
                          decisions (role answers from OpenRouter's Decisions API: [providers.decisions], old name [providers.jev])
 crates/loker/            App facade, CLI (main.rs), MCP (mcp.rs), tests/e2e.rs
@@ -104,6 +104,10 @@ dev database with `cp eval/role/snapshot.db .loker-dev/loker.db`.
   adding an index.
 - **SQL strings:** sqlx 0.9 rejects SQL built with `format!`. Use string
   literals, or `concat!` inside a `macro_rules!` as `store.rs` does.
+- **Read-only opens:** `Store::open_read_only` refuses a database with
+  rows any `*_pending` pass would rewrite, using those passes' queries. A new
+  pass that `Store::open` runs needs a case in `pending_pass` and in
+  `tests/read_only.rs`.
 - **Stored job JSON:** `NewJob` is stored and hashed. A new field must be
   optional and skipped when empty; don't rename fields without a migration
   (ARCHITECTURE.md rule 5).

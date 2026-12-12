@@ -558,6 +558,31 @@ Combinator's 429.
 
 **Ids.** A canonical id is `j_` plus a hash of the first listing's source and
 id, assigned once and never recomputed.
+A merge keeps the oldest job's id and deletes the others, with no record of
+where they went, so `Store::job_status` answers `Live` (active), `Closed`
+(with `closed_at`) or `Unknown`, and an id merged away reads `Unknown`.
+Telling it apart would need a table of merged ids, written by the merge.
+
+**Read-only replicas.** `Store::open_read_only(path, readers)` serves a copy
+of the database that another machine writes and `sqlite3_rsync` refreshes. It
+opens with `SQLITE_OPEN_READONLY`, never creates the file, sets no
+`journal_mode`, runs no migrations and no passes, and holds up to `readers`
+connections (`Store::open` holds one). The file's bytes never change, or the
+next sync would find it changed. It refuses a database this binary would
+rewrite (`ReadOnlyError`), since search reads derived columns: `Schema` when
+the applied migrations aren't exactly the embedded ones (missing, unknown, or
+a changed checksum), `Pending(Pass)` when a row would be rebuilt, merged,
+classified, given role bits or derived again under this binary's stamps (the
+`*_pending` queries, stopped at the first row). Open the database once with a
+writable loker of the same version, then sync. The copy keeps the writer's
+WAL mode, so a reader needs `-wal` and `-shm` beside it: SQLite creates them
+when the directory is writable, and reads a read-only directory only when both
+already exist (`tests/read_only.rs`). A writing connection that closes last,
+such as the sync's, deletes them, so give the server a directory it can write. A read-only connection never checkpoints, so the
+`-wal` it leaves stays empty. `Store::data_version` is the `completed_at` of
+the newest completed ingest run, read from the newest row back: a cache key
+and the data's age. A failed run doesn't move it; nor does `loker roles
+enrich` on its own, whose changes show with the next ingest.
 
 ## Changing things
 
@@ -622,7 +647,7 @@ Nothing here is needed now; each change waits for its trigger.
 | Change | Trigger |
 |---|---|
 | An `Adapter` trait and shared fetch methods (JSON-LD, RSS) | About 10 adapters, or the first HTML source |
-| A read pool beside the one writer connection `Store::open` opens | A long-running server with concurrent clients (REST) |
+| A read pool beside the one writer connection `Store::open` opens (a server that only reads uses `Store::open_read_only`) | A long-running server that also writes, with concurrent clients |
 | More signals inside `dedup::cluster` (location, apply-URL domain) to tell apart listings that share a key | `sources eval` shows blocked keys hiding real separate jobs |
 | Fuzzy matching across keys (a new candidate query, e.g. by company) | `sources eval` or real use shows missed merges. A real design change, not a tweak. |
 | One query for a search's count and page (a window function), role ids as a plain column, or an estimated `total` past some size | Searches that match most of the jobs take over a second in `eval/scale` on a database people actually have |

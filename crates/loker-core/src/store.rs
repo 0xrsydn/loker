@@ -86,6 +86,11 @@ const DATED_LISTING_OF_ID: &str =
 
 const REBUILD_PENDING: &str = "SELECT id, last_seen FROM canonical_jobs WHERE content_hash = ''";
 const SCOPE_COUNTS: &str = "SELECT scope, count(*) AS n FROM canonical_jobs WHERE status = 'active' GROUP BY scope ORDER BY n DESC";
+const LAST_COMPLETED_RUN: &str =
+    "SELECT completed_at FROM ingestion_runs WHERE status = 'completed' ORDER BY id DESC LIMIT 1";
+const JOB_STATUS: &str = "SELECT status, closed_at FROM canonical_jobs WHERE id = ?";
+
+static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations");
 
 macro_rules! sources_col {
     () => {
@@ -234,7 +239,7 @@ impl Store {
             .max_connections(1)
             .connect_with(opts)
             .await?;
-        sqlx::migrate!("./migrations").run(&pool).await?;
+        MIGRATOR.run(&pool).await?;
         let store = Self { pool };
         store.rebuild_pending().await?;
         store.merge_pending().await?;
@@ -242,6 +247,126 @@ impl Store {
         store.role_bits_pending().await?;
         store.derive_pending().await?;
         Ok(store)
+    }
+
+    pub async fn open_read_only(path: &Path, readers: u32) -> Result<Self, ReadOnlyError> {
+        let opts = SqliteConnectOptions::from_str("sqlite://")?
+            .filename(path)
+            .read_only(true)
+            .busy_timeout(Duration::from_secs(5))
+            .pragma("cache_size", "-65536");
+        let pool = SqlitePoolOptions::new()
+            .max_connections(readers.max(1))
+            .connect_with(opts)
+            .await?;
+        let store = Self { pool };
+        if let Err(e) = store.check_versions().await {
+            store.pool.close().await;
+            return Err(e);
+        }
+        Ok(store)
+    }
+
+    async fn check_versions(&self) -> Result<(), ReadOnlyError> {
+        let tracked: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '_sqlx_migrations')",
+        )
+        .fetch_one(&self.pool)
+        .await?;
+        let applied: HashMap<i64, Vec<u8>> = if tracked {
+            sqlx::query_as("SELECT version, checksum FROM _sqlx_migrations WHERE success")
+                .fetch_all(&self.pool)
+                .await?
+                .into_iter()
+                .collect()
+        } else {
+            HashMap::new()
+        };
+        let embedded: HashMap<i64, &[u8]> = MIGRATOR
+            .iter()
+            .filter(|m| m.migration_type.is_up_migration())
+            .map(|m| (m.version, &*m.checksum))
+            .collect();
+        let mut mismatch = SchemaMismatch::default();
+        for (version, checksum) in &embedded {
+            match applied.get(version) {
+                None => mismatch.missing.push(*version),
+                Some(c) if c.as_slice() != *checksum => mismatch.changed.push(*version),
+                Some(_) => {}
+            }
+        }
+        mismatch.unknown = applied
+            .keys()
+            .filter(|v| !embedded.contains_key(v))
+            .copied()
+            .collect();
+        if mismatch != SchemaMismatch::default() {
+            mismatch.missing.sort_unstable();
+            mismatch.unknown.sort_unstable();
+            mismatch.changed.sort_unstable();
+            return Err(ReadOnlyError::Schema(mismatch));
+        }
+        if let Some(pass) = self.pending_pass().await? {
+            return Err(ReadOnlyError::Pending(pass));
+        }
+        Ok(())
+    }
+
+    async fn pending_pass(&self) -> Result<Option<Pass>, sqlx::Error> {
+        let rebuild = sqlx::query(REBUILD_PENDING).fetch_optional(&self.pool);
+        if rebuild.await?.is_some() {
+            return Ok(Some(Pass::Rebuild));
+        }
+        let merge = sqlx::query(MERGE_PENDING).bind(*dedup::STAMP).bind(1);
+        if merge.fetch_optional(&self.pool).await?.is_some() {
+            return Ok(Some(Pass::Merge));
+        }
+        let classify = sqlx::query(CLASSIFY_PENDING).bind(classify::STAMP);
+        if classify.fetch_optional(&self.pool).await?.is_some() {
+            return Ok(Some(Pass::Classify));
+        }
+        let role_bits = sqlx::query(ROLE_BITS_PENDING).fetch_optional(&self.pool);
+        if role_bits.await?.is_some() {
+            return Ok(Some(Pass::RoleBits));
+        }
+        let derive = sqlx::query(DERIVE_PENDING).bind(*derived::STAMP).bind(1);
+        if derive.fetch_optional(&self.pool).await?.is_some() {
+            return Ok(Some(Pass::Derive));
+        }
+        Ok(None)
+    }
+
+    pub async fn close(&self) {
+        self.pool.close().await;
+    }
+
+    pub fn connections(&self) -> u32 {
+        self.pool.size()
+    }
+
+    pub async fn data_version(&self) -> anyhow::Result<Option<DateTime<Utc>>> {
+        let at: Option<String> = sqlx::query_scalar(LAST_COMPLETED_RUN)
+            .fetch_optional(&self.pool)
+            .await?;
+        Ok(at
+            .map(|t| DateTime::parse_from_rfc3339(&t).map(|t| t.with_timezone(&Utc)))
+            .transpose()?)
+    }
+
+    pub async fn job_status(&self, id: &str) -> anyhow::Result<JobStatus> {
+        let row: Option<(String, Option<String>)> = sqlx::query_as(JOB_STATUS)
+            .bind(id)
+            .fetch_optional(&self.pool)
+            .await?;
+        Ok(match row {
+            None => JobStatus::Unknown,
+            Some((status, _)) if status == "active" => JobStatus::Live,
+            Some((_, closed_at)) => JobStatus::Closed {
+                closed_at: closed_at
+                    .map(|t| DateTime::parse_from_rfc3339(&t).map(|t| t.with_timezone(&Utc)))
+                    .transpose()?,
+            },
+        })
     }
 
     async fn derive_pending(&self) -> anyhow::Result<()> {
@@ -1260,6 +1385,82 @@ impl Store {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum JobStatus {
+    Live,
+    Closed { closed_at: Option<DateTime<Utc>> },
+    Unknown,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pass {
+    Rebuild,
+    Merge,
+    Classify,
+    RoleBits,
+    Derive,
+}
+
+impl std::fmt::Display for Pass {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Pass::Rebuild => "rebuild",
+            Pass::Merge => "merge (dedup::STAMP)",
+            Pass::Classify => "classify (classify::STAMP)",
+            Pass::RoleBits => "role bits",
+            Pass::Derive => "derive (derived::STAMP)",
+        })
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SchemaMismatch {
+    pub missing: Vec<i64>,
+    pub unknown: Vec<i64>,
+    pub changed: Vec<i64>,
+}
+
+#[derive(Debug)]
+pub enum ReadOnlyError {
+    Database(sqlx::Error),
+    Schema(SchemaMismatch),
+    Pending(Pass),
+}
+
+impl std::fmt::Display for ReadOnlyError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ReadOnlyError::Database(e) => write!(f, "opening the database read-only: {e}"),
+            ReadOnlyError::Schema(m) => write!(
+                f,
+                "the database's migrations differ from this binary's (missing {:?}, unknown {:?}, changed {:?}); \
+                 open it once with a writable loker of this version",
+                m.missing, m.unknown, m.changed
+            ),
+            ReadOnlyError::Pending(pass) => write!(
+                f,
+                "jobs in the database still wait for this binary's {pass} pass; \
+                 open it once with a writable loker of this version"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for ReadOnlyError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            ReadOnlyError::Database(e) => Some(e),
+            _ => None,
+        }
+    }
+}
+
+impl From<sqlx::Error> for ReadOnlyError {
+    fn from(e: sqlx::Error) -> Self {
+        ReadOnlyError::Database(e)
+    }
+}
+
 pub struct SourceHealthRows {
     pub live_counts: Vec<(String, i64)>,
     pub last_runs: Vec<RunRow>,
@@ -2003,6 +2204,7 @@ mod plans {
             (ROLE_BITS_PENDING, "canonical_jobs_role_bits_unbuilt"),
             (SCOPE_COUNTS, "COVERING INDEX canonical_jobs_listing"),
             (LAST_RUNS, "COVERING INDEX ingestion_runs_source"),
+            (JOB_STATUS, "sqlite_autoindex_canonical_jobs_1 (id=?)"),
             (
                 LISTING_OF_ID,
                 "sqlite_autoindex_source_jobs_1 (source_id=? AND source_job_id=?)",
@@ -2037,5 +2239,15 @@ mod plans {
                 "{sql}\n{plan:#?}"
             );
         }
+        let plan: Vec<String> = sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+            "EXPLAIN QUERY PLAN {LAST_COMPLETED_RUN}"
+        )))
+        .fetch_all(&store.pool)
+        .await
+        .unwrap()
+        .iter()
+        .map(|r| r.get("detail"))
+        .collect();
+        assert_eq!(plan, ["SCAN ingestion_runs"], "{LAST_COMPLETED_RUN}");
     }
 }
