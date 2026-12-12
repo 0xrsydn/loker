@@ -1061,6 +1061,53 @@ fn contract_schemas_match_committed_v1() {
     );
 }
 
+#[tokio::test]
+async fn a_read_only_app_needs_only_the_database() {
+    let stub = stub();
+    let home = Home::new("read-only", &stub);
+    home.ingest("jobicy");
+    home.ingest("remoteok");
+    let cli = home.json(&["search", "--json"]);
+    let cli_stats = home.json(&["stats", "--json"]);
+
+    let app = loker::App::open_read_only(&home.dir.join("loker.db"), 2)
+        .await
+        .unwrap();
+    assert!(app.config().unwrap().is_none());
+    let r = app
+        .search_jobs(loker_core::api::SearchParams::default())
+        .await
+        .unwrap();
+    assert_eq!(Value::from(r.total), cli["total"]);
+    assert_eq!(
+        Value::from(app.stats().await.unwrap().total),
+        cli_stats["total"]
+    );
+    assert!(!app.list_roles().roles.is_empty());
+    let first = cli["jobs"][0]["id"].as_str().unwrap();
+    let got = app
+        .get_jobs(loker_core::api::GetJobsParams {
+            ids: vec![first.to_string()],
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(got.jobs.len(), 1);
+    assert_eq!(
+        app.job_status(first).await.unwrap(),
+        loker_core::store::JobStatus::Live
+    );
+    assert_eq!(
+        app.job_status("j_0000000000").await.unwrap(),
+        loker_core::store::JobStatus::Unknown
+    );
+    let version = app.data_version().await.unwrap();
+    assert!(version.is_some());
+    home.ingest("jobicy");
+    assert!(app.data_version().await.unwrap() > version);
+    app.close().await;
+}
+
 #[test]
 fn an_ashby_slug_keeps_its_spaces_and_case() {
     let stub = stub();

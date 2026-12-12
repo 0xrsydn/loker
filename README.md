@@ -304,6 +304,13 @@ prints exactly what the MCP tool returns as structured content.
 | `loker-sources` | Adapters (`fetch` + `transform` each): Himalayas, Jobicy, Remote OK, We Work Remotely, Y Combinator, Workable (search and boards), Greenhouse, Ashby, Lever, Recruitee, SmartRecruiters; `Source` dispatch and `ingest`, the one fetch → transform → store path |
 | `loker` | `App`, the handle every adapter holds; the CLI (`main.rs`) and MCP adapter (`mcp.rs`) |
 
+`App::open_read_only(db, readers)` opens a copy of the database that something
+else keeps up to date (a `sqlite3_rsync` replica) for reading only: a pool of
+`readers` connections, no migrations, nothing written, and no config.toml or
+home needed. It refuses a database written by another version of loker, and
+adds `data_version` (when the last ingest finished) and `job_status` (live,
+closed or unknown) to the read methods. ARCHITECTURE.md has the details.
+
 The v1 contract is committed as JSON Schemas in `schema/v1/` (`loker schema
 --out schema/v1` regenerates them); a test fails if the code and the committed
 files disagree, so contract changes are always deliberate.
