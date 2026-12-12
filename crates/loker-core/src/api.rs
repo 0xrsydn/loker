@@ -326,6 +326,20 @@ fn viewer(country: Option<&str>, tz: Option<f64>) -> Result<Option<Viewer>> {
         .transpose()
 }
 
+fn posted_after(days: u32) -> String {
+    let earliest_sql_date = DateTime::<Utc>::from_naive_utc_and_offset(
+        chrono::NaiveDate::from_ymd_opt(0, 1, 1)
+            .and_then(|d| d.and_hms_opt(0, 0, 0))
+            .expect("year 0 is a date"),
+        Utc,
+    );
+    chrono::TimeDelta::try_days(i64::from(days))
+        .and_then(|window| Utc::now().checked_sub_signed(window))
+        .filter(|t| *t > earliest_sql_date)
+        .unwrap_or(earliest_sql_date)
+        .to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+}
+
 pub async fn search_jobs(store: &Store, p: SearchParams) -> Result<SearchResult> {
     let limit = p.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
     let viewer = viewer(p.country.as_deref(), p.tz)?;
@@ -345,7 +359,7 @@ pub async fn search_jobs(store: &Store, p: SearchParams) -> Result<SearchResult>
                 "`postedWithinDays` must be at least 1".into(),
             ));
         }
-        Some(n) => Some(Utc::now() - chrono::Duration::days(i64::from(n))),
+        Some(n) => Some(posted_after(n)),
         None => None,
     };
 
@@ -355,7 +369,7 @@ pub async fn search_jobs(store: &Store, p: SearchParams) -> Result<SearchResult>
         any_word: p.any_word,
         newest: p.sort == Sort::Newest,
         country: viewer.as_ref().map(|v| v.country.clone()),
-        posted_after: posted_after.map(|t| t.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)),
+        posted_after,
         seniority: (!p.seniority.is_empty())
             .then(|| serde_json::to_string(&p.seniority))
             .transpose()
@@ -426,7 +440,7 @@ pub async fn search_jobs(store: &Store, p: SearchParams) -> Result<SearchResult>
         count: jobs.len(),
         total,
         full_matches: full,
-        next_offset: (total > offset + limit).then_some(offset + limit),
+        next_offset: offset.checked_add(limit).filter(|&next| total > next),
         verdicts,
         jobs,
         notice,

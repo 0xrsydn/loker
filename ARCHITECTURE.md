@@ -189,6 +189,10 @@ than the verdict; `sql_filters_keep_exactly_the_jobs_the_rules_keep` in
 compares results and latency with an older binary on a real database.
 Search work grows with the matches, at one to three microseconds each plus
 the bm25 sort of a full-text match, and the page costs the same at any size.
+A `postedWithinDays` window that would start before the year 0 starts
+there: `julianday` reads no date before 4713 BC and chrono none before
+262143 BC, so such a window used to find nothing or panic. Any larger window
+now keeps every dated job.
 
 **Fetching.** `ingest --all` and `verify` fetch concurrently, limited per API
 host (`Source::host`): `FETCHES_PER_HOST` in flight, starts `HOST_START_GAP`

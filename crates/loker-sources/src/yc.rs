@@ -426,7 +426,8 @@ fn age(text: &str) -> Option<DateTime<Utc>> {
     } else {
         return None;
     };
-    Some(Utc::now() - chrono::Duration::seconds((n * unit) as i64))
+    chrono::TimeDelta::try_seconds((n * unit) as i64)
+        .and_then(|ago| Utc::now().checked_sub_signed(ago))
 }
 
 #[cfg(test)]
@@ -452,6 +453,15 @@ mod tests {
             .unwrap()
             .extend(extra.as_object().unwrap().clone());
         json!({ "job": base, "company": { "slug": "mederva", "name": "Mederva" } })
+    }
+
+    #[test]
+    fn an_age_too_old_to_date_is_no_date() {
+        let ago = |text: &str| age(text).map(|t| (Utc::now() - t).num_days());
+        assert_eq!(ago("23 days"), Some(23));
+        assert_eq!(ago("over 1 year"), Some(365));
+        assert_eq!(ago("over 300000000 years"), None);
+        assert_eq!(ago(&format!("{} years", "9".repeat(400))), None);
     }
 
     #[test]
