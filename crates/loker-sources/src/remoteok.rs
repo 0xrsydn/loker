@@ -49,7 +49,11 @@ pub fn transform(raw: Value) -> anyhow::Result<NewJob> {
         apply_url: s("apply_url").or(Some(url)),
         title,
         company,
-        company_logo: None,
+        company_logo: ["company_logo", "logo"]
+            .into_iter()
+            .filter_map(|k| raw.get(k).and_then(Value::as_str))
+            .find(|u| !u.trim().is_empty())
+            .map(str::to_owned),
         seniority: None,
         category: None,
         employment_type: None,

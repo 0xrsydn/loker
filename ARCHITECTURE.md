@@ -581,6 +581,27 @@ byte. Descriptions are read only at ingest, so stored listings take a change
 here when their source is ingested again (the listing's hash changes);
 listings no longer in a feed keep their text until they close.
 
+**Company logos.** Opt-in: `company_logos = true` at the top of
+config.toml. A logo is the URL a source links, kept as `companyLogo` on
+the stored job and on `Job` (search's full view and `get_jobs`, so CLI
+`--json` and MCP too), never fetched by loker. Adapters read it where the
+source keeps it (Himalayas' and Jobicy's `companyLogo`, Remote OK's
+`company_logo` or `logo`, the `<img>` We Work Remotely's description starts
+with, Workable search's `company.image`, Y Combinator's
+`company.small_logo_url`); the ATS boards' APIs carry none. `tidy` keeps
+only an absolute `https://` URL with a host and no credentials, at most
+2,048 bytes (`normalize::logo_url`). The switch is applied in one place:
+`Store::ingest` drops the logo unless `Batch::company_logos`, so with it off
+every stored job, hash and output is byte for byte what it was before logos
+existed. Turning it on changes the hash of each listing that has a logo, so
+the next ingest of its source updates it and its job; turning it off does
+the same the other way. Like descriptions, a listing no longer in its feed
+keeps what it had until it closes, and a merged job keeps a logo while any
+of its live listings stored one. The description is untouched: We Work
+Remotely's logo stays in its Markdown as an image. Y Combinator's
+`logo_url` is a signed link that changes on every fetch and would rewrite
+every listing, so the small logo is used.
+
 **Ids.** A canonical id is `j_` plus a hash of the first listing's source and
 id, assigned once and never recomputed.
 A merge keeps the oldest job's id and deletes the others; `merged_jobs`

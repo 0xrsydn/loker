@@ -390,6 +390,7 @@ fn himalayas() -> Vec<Value> {
         json!({
             "guid": "https://himalayas.app/companies/acme/jobs/backend-engineer",
             "title": "Backend Engineer", "companyName": "Acme",
+            "companyLogo": "https://cdn-images.himalayas.app/acme.png",
             "applicationLink": "https://himalayas.app/companies/acme/jobs/backend-engineer?utm_source=api",
             "locationRestrictions": [], "timezoneRestrictions": [],
             "minSalary": 120000, "maxSalary": 150000, "currency": "USD", "salaryPeriod": "annual",
@@ -461,7 +462,8 @@ fn ashby() -> Vec<Value> {
 fn jobicy() -> Vec<Value> {
     vec![json!({
         "id": 9001, "url": "https://jobicy.com/jobs/9001-writer", "jobTitle": "Writer",
-        "companyName": "Initech", "jobGeo": "Anywhere", "jobType": "['Full-Time']", "jobLevel": "Any",
+        "companyName": "Initech", "companyLogo": "https://jobicy.com/data/initech.webp",
+        "jobGeo": "Anywhere", "jobType": "['Full-Time']", "jobLevel": "Any",
         "salaryMin": 50000, "salaryMax": 60000, "salaryCurrency": "USD", "salaryPeriod": "yearly",
         "pubDate": "2026-09-24T10:00:00+00:00", "jobDescription": "<p>Words.</p>"
     })]
@@ -730,6 +732,12 @@ fn pipeline_end_to_end() {
             "{s}: re-running changes nothing: {stats}"
         );
     }
+
+    let all = home.json(&["search", "--limit", "100", "--json"]);
+    assert!(
+        !all.to_string().contains("companyLogo"),
+        "without company_logos in config.toml no logo is stored or shown: {all:#}"
+    );
 
     let reverse = Home::new("reverse", &stub);
     for s in ORDER.iter().rev() {
@@ -1551,6 +1559,80 @@ fn the_skill_and_the_help_name_what_exists() {
         commands += usize::from(!path.is_empty());
     }
     assert!(commands >= 10, "the skill names {commands} commands");
+}
+
+#[test]
+fn company_logos_show_once_config_turns_them_on() {
+    let stub = stub();
+    let home = Home::new("logos", &stub);
+    std::fs::create_dir_all(&home.dir).unwrap();
+    let config = |on: bool| {
+        std::fs::write(
+            home.dir.join("config.toml"),
+            format!("version = 1\ncompany_logos = {on}\n"),
+        )
+        .unwrap()
+    };
+    config(false);
+    for s in ["himalayas", "greenhouse:acme", "jobicy", "lever:initech"] {
+        home.ingest(s);
+    }
+    let logos = |home: &Home| {
+        let r = home.json(&["search", "--limit", "100", "--json"]);
+        r["jobs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|j| {
+                Some((
+                    j["title"].as_str()?.to_string(),
+                    j.get("companyLogo")?.clone(),
+                ))
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(logos(&home), vec![]);
+
+    config(true);
+    let stats = home.ingest("himalayas");
+    assert_eq!(
+        (stats["updated"].as_u64(), stats["unchanged"].as_u64()),
+        (Some(1), Some(1)),
+        "only the listing with a logo changes: {stats}"
+    );
+    home.ingest("jobicy");
+    let mut shown = logos(&home);
+    shown.sort_by(|a, b| a.0.cmp(&b.0));
+    assert_eq!(
+        shown,
+        vec![
+            (
+                "Backend Engineer".to_string(),
+                json!("https://cdn-images.himalayas.app/acme.png")
+            ),
+            (
+                "Writer".to_string(),
+                json!("https://jobicy.com/data/initech.webp")
+            ),
+        ],
+        "a merged job takes an aggregator's logo when the employer board has none"
+    );
+    let id = home.json(&["search", "writer", "--json"])["jobs"][0]["id"].clone();
+    let mcp = home.mcp_call("get_jobs", json!({"ids": [id]}));
+    assert_eq!(
+        mcp["structuredContent"]["jobs"][0]["companyLogo"],
+        "https://jobicy.com/data/initech.webp"
+    );
+
+    config(false);
+    for s in ["himalayas", "jobicy"] {
+        assert_eq!(
+            home.ingest(s)["updated"],
+            1,
+            "{s}: off again drops the logo"
+        );
+    }
+    assert_eq!(logos(&home), vec![]);
 }
 
 #[test]

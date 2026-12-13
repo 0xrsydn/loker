@@ -74,3 +74,100 @@ fn a_smartrecruiters_work_mode_field_wins_over_the_location_flags() {
         assert_eq!(wire["workplace"], workplace, "{field:?}: {wire}");
     }
 }
+
+#[test]
+fn a_feed_s_logo_is_read_where_it_keeps_it() {
+    let wwr_img = "https://we-work-remotely.imgix.net/logos/0123/logo.gif?ixlib=rails-4.0.0&w=50&h=50&dpr=2&fit=fill&auto=compress";
+    let wwr = |description: &str| {
+        serde_json::json!({
+            "link": "https://weworkremotely.com/remote-jobs/acme-dev", "title": "Acme: Dev",
+            "region": "Anywhere in the World", "description": description
+        })
+    };
+    let himalayas = |logo: &str| {
+        serde_json::json!({
+            "guid": "https://himalayas.app/companies/acme/jobs/dev", "title": "Dev",
+            "companyName": "Acme", "companyLogo": logo
+        })
+    };
+    let remoteok = |company_logo: &str, logo: &str| {
+        serde_json::json!({
+            "id": "7", "url": "https://remoteok.com/remote-jobs/7", "position": "Dev",
+            "company": "Acme", "company_logo": company_logo, "logo": logo
+        })
+    };
+    let cases = [
+        (
+            "himalayas",
+            himalayas("https://cdn-images.himalayas.app/acme.png"),
+            Some("https://cdn-images.himalayas.app/acme.png"),
+        ),
+        ("himalayas", himalayas(""), None),
+        (
+            "jobicy",
+            serde_json::json!({
+                "id": 1, "url": "https://jobicy.com/jobs/1-dev", "jobTitle": "Dev",
+                "companyName": "Acme", "companyLogo": "https://jobicy.com/data/acme.webp"
+            }),
+            Some("https://jobicy.com/data/acme.webp"),
+        ),
+        ("remoteok", remoteok("", ""), None),
+        (
+            "remoteok",
+            remoteok("", "https://remoteok.com/assets/acme.png"),
+            Some("https://remoteok.com/assets/acme.png"),
+        ),
+        (
+            "weworkremotely",
+            wwr(&format!(
+                "<img src=\"{}\" /><p>Build.</p>",
+                wwr_img.replace('&', "&amp;")
+            )),
+            Some(wwr_img),
+        ),
+        (
+            "weworkremotely",
+            wwr("<p>Build.</p><img src=\"https://cdn.example/diagram.png\" />"),
+            None,
+        ),
+        (
+            "workable",
+            serde_json::json!({
+                "id": "j1", "url": "https://jobs.workable.com/view/abc/dev", "title": "Dev",
+                "company": {
+                    "title": "Acme",
+                    "image": "https://workablehr.s3.amazonaws.com/uploads/account/logo/1/logo"
+                }
+            }),
+            Some("https://workablehr.s3.amazonaws.com/uploads/account/logo/1/logo"),
+        ),
+        (
+            "workable",
+            serde_json::json!({
+                "id": "j1", "url": "https://jobs.workable.com/view/abc/dev", "title": "Dev",
+                "company": { "title": "Acme", "image": "http://insecure.example/logo" }
+            }),
+            None,
+        ),
+    ];
+    for (source, raw, logo) in cases {
+        let source = Source::parse(source).unwrap();
+        let job = loker_sources::job_from_raw(&source, raw.clone(), None, None).unwrap();
+        assert_eq!(job.company_logo.as_deref(), logo, "{raw}");
+    }
+}
+
+#[test]
+fn we_work_remotely_keeps_the_logo_in_its_description() {
+    let raw = serde_json::json!({
+        "link": "https://weworkremotely.com/remote-jobs/acme-dev", "title": "Acme: Dev",
+        "region": "Anywhere in the World",
+        "description": "<img src=\"https://we-work-remotely.imgix.net/logos/1/logo.gif?w=50&amp;h=50\" /><p>Build.</p>"
+    });
+    let source = Source::parse("weworkremotely").unwrap();
+    let job = loker_sources::job_from_raw(&source, raw, None, None).unwrap();
+    assert_eq!(
+        job.description_md.as_deref(),
+        Some("![](https://we-work-remotely.imgix.net/logos/1/logo.gif?w=50\\&h=50)\n\nBuild.")
+    );
+}

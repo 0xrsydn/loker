@@ -75,6 +75,13 @@ id = "remoteok"
 enabled = false        # listed but skipped
 ```
 
+To also keep each job's company logo URL (`companyLogo` in `--json`, MCP
+and the library's `Job`), add `company_logos = true` at the top of the
+file, above the first table. It is off by default, loker never downloads
+the image, and only sources that link a logo have one (Himalayas, Jobicy,
+Remote OK, We Work Remotely, Workable's search, Y Combinator). Stored jobs
+gain or lose it at their source's next ingest.
+
 config.toml holds intent (which sources, with what parameters); what
 happened lives in the database. The file is versioned, and an unknown key is
 an error, so a typo never silently disables a source.

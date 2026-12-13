@@ -116,6 +116,13 @@ fn page_jobs(html: &str, slug: &str) -> anyhow::Result<Vec<Value>> {
             "batch".to_string(),
             company.get("batch_name").cloned().unwrap_or(Value::Null),
         ),
+        (
+            "small_logo_url".to_string(),
+            company
+                .get("small_logo_url")
+                .cloned()
+                .unwrap_or(Value::Null),
+        ),
     ]);
     Ok(postings
         .into_iter()
@@ -167,7 +174,10 @@ pub fn transform(raw: Value) -> anyhow::Result<NewJob> {
         apply_url: Some(link),
         title,
         company,
-        company_logo: None,
+        company_logo: raw
+            .pointer("/company/small_logo_url")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
         seniority: None,
         category: crate::categories(
             [s("prettyRole"), s("roleSpecificType")]
@@ -634,6 +644,29 @@ mod tests {
             eligibility("San Francisco, CA, US").onsite_city.as_deref(),
             Some("San Francisco, CA, US")
         );
+    }
+
+    #[test]
+    fn a_company_page_gives_its_jobs_the_small_logo() {
+        let small = "https://bookface-images.s3.amazonaws.com/small_logos/3e9a.png";
+        let page = json!({ "props": {
+            "company": {
+                "name": "Mederva", "batch_name": "W25", "small_logo_url": small,
+                "logo_url": "https://bookface-images.s3.us-west-2.amazonaws.com/logos/0d17.png?X-Amz-Signature=x"
+            },
+            "jobPostings": [job(json!({}))["job"]],
+        }});
+        let html = format!(
+            "<div data-page=\"{}\"></div>",
+            page.to_string()
+                .replace('&', "&amp;")
+                .replace('"', "&quot;")
+        );
+        let items = page_jobs(&html, "mederva").unwrap();
+        assert_eq!(items[0]["company"]["small_logo_url"], small);
+        let j = transform(items[0].clone()).unwrap();
+        assert_eq!(j.company_logo.as_deref(), Some(small));
+        assert_eq!(transform(job(json!({}))).unwrap().company_logo, None);
     }
 
     #[test]

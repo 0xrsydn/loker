@@ -101,7 +101,10 @@ pub fn transform(raw: Value) -> anyhow::Result<NewJob> {
         apply_url: item.application_link,
         title: item.title,
         company: item.company_name,
-        company_logo: None,
+        company_logo: raw
+            .get("companyLogo")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
         seniority: item.seniority.first().map(|s| s.to_lowercase()),
         category: crate::categories(&item.parent_categories),
         employment_type: item
