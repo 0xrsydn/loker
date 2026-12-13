@@ -13,6 +13,8 @@ pub const CONFIG_VERSION: u32 = 1;
 pub struct Config {
     pub version: u32,
     #[serde(default)]
+    pub company_logos: bool,
+    #[serde(default)]
     pub sources: Vec<SourceConfig>,
     #[serde(default)]
     pub providers: Providers,
@@ -294,6 +296,12 @@ pub fn starter() -> Config {
 pub const TEMPLATE: &str = r#"# loker configuration: https://github.com/0xrsydn/loker
 version = 1
 
+# Optional: keep each job's company logo URL (`companyLogo`), where the source
+# links one (Himalayas, Jobicy, Remote OK, We Work Remotely, Workable's search,
+# Y Combinator). Off by default; loker never fetches the image. Turning it on
+# or off updates stored jobs at their next ingest.
+# company_logos = true
+
 # Each [[sources]] entry is one source, fetched by `loker ingest --all` and
 # checked by `loker verify`. Unknown keys are errors.
 
@@ -379,6 +387,20 @@ mod tests {
             [Some("PH"), Some("ID")]
         );
         assert_eq!(super::starter().sources.len(), 4);
+    }
+
+    #[test]
+    fn company_logos_are_off_unless_turned_on() {
+        let parse = |text: &str| toml::from_str::<super::Config>(text).map(|c| c.company_logos);
+        assert!(!super::starter().company_logos);
+        assert!(!parse(&super::template(Some("ID"))).unwrap());
+        let on = super::TEMPLATE.replace("# company_logos = true", "company_logos = true");
+        assert_ne!(on, super::TEMPLATE);
+        assert!(parse(&on).unwrap());
+        assert!(!parse("version = 1\ncompany_logos = false\n").unwrap());
+        assert!(parse("version = 1\ncompany_logo = true\n").is_err());
+        assert!(parse("version = 1\ncompany_logos = \"yes\"\n").is_err());
+        assert!(parse("version = 1\n[discovery]\ncompany_logos = true\n").is_err());
     }
 
     #[test]

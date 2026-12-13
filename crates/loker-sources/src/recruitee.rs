@@ -128,6 +128,7 @@ pub fn transform(source_id: &str, board: &str, raw: Value) -> anyhow::Result<New
         apply_url: item.careers_apply_url,
         title: item.title,
         company: item.company_name.unwrap_or(board),
+        company_logo: None,
         seniority: item.experience_code.map(|c| c.replace('_', " ")),
         category: crate::categories(item.department.as_deref()),
         employment_type: item.employment_type_code.as_deref().map(contract),

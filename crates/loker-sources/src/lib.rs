@@ -482,15 +482,21 @@ fn fetch_all(
     )
 }
 
-pub async fn ingest(store: &Store, client: &HttpClient, p: IngestParams) -> Result<IngestStats> {
+pub async fn ingest(
+    store: &Store,
+    client: &HttpClient,
+    p: IngestParams,
+    company_logos: bool,
+) -> Result<IngestStats> {
     let fetched = fetch_batch(client, &p, Some(store)).await;
-    store_fetched(store, &p.source, fetched).await
+    store_fetched(store, &p.source, fetched, company_logos).await
 }
 
 async fn store_fetched(
     store: &Store,
     source: &str,
     fetched: Result<Fetched>,
+    company_logos: bool,
 ) -> Result<IngestStats> {
     let source = Source::parse(source)?;
     let board = source.board();
@@ -527,6 +533,7 @@ async fn store_fetched(
             skipped: f.errors.len() as u32,
             complete_ids: f.complete_ids,
             now: chrono::Utc::now(),
+            company_logos,
         })
         .await?;
     if stats.held > 0 {
@@ -581,6 +588,7 @@ pub async fn ingest_all(
     store: &Store,
     client: &HttpClient,
     sources: Vec<IngestParams>,
+    company_logos: bool,
 ) -> Result<IngestAllReport> {
     if sources.is_empty() {
         return Err(Error::Invalid(
@@ -592,7 +600,7 @@ pub async fn ingest_all(
     let mut fetches = fetch_all(client, Some(store), sources);
     while let Some((i, fetched)) = fetches.next().await {
         let source = names[i].clone();
-        let outcome = match store_fetched(store, &source, joined(fetched)).await {
+        let outcome = match store_fetched(store, &source, joined(fetched), company_logos).await {
             Ok(stats) => IngestOutcome {
                 source,
                 stats: Some(stats),

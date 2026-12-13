@@ -230,6 +230,7 @@ pub struct Batch {
     pub skipped: u32,
     pub complete_ids: Option<BTreeSet<String>>,
     pub now: DateTime<Utc>,
+    pub company_logos: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -702,6 +703,7 @@ impl Store {
             skipped,
             complete_ids,
             now,
+            company_logos,
         } = batch;
         let ts = now.to_rfc3339();
         let mut stats = IngestStats {
@@ -717,6 +719,9 @@ impl Store {
 
         for mut job in jobs {
             job.source_id = source.id.clone();
+            if !company_logos {
+                job.company_logo = None;
+            }
             let key = (company_key(&job.company), title_key(&job.title));
             let existing = sqlx::query(if source.dated_by_age {
                 DATED_LISTING_OF_ID
@@ -2027,6 +2032,7 @@ fn row_to_job(r: &sqlx::sqlite::SqliteRow) -> anyhow::Result<Job> {
             .transpose()?,
         title: m.title,
         company: m.company,
+        company_logo: m.company_logo,
         employment_type: m.employment_type,
         eligibility: m.eligibility,
         pay: m.pay,

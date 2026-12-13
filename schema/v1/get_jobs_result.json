@@ -542,6 +542,13 @@
         "company": {
           "type": "string"
         },
+        "companyLogo": {
+          "description": "The company's logo as the source links it: an absolute `https://` URL,\nnever fetched by loker. Only stored with `company_logos = true` in\nconfig.toml; absent otherwise and when the source names none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "eligibility": {
           "$ref": "#/$defs/Eligibility"
         },

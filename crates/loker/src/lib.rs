@@ -83,7 +83,8 @@ impl App {
     }
 
     pub async fn ingest(&self, p: IngestParams) -> api::Result<IngestStats> {
-        loker_sources::ingest(&self.store, self.http()?, p).await
+        let company_logos = self.config()?.is_some_and(|c| c.company_logos);
+        loker_sources::ingest(&self.store, self.http()?, p, company_logos).await
     }
 
     pub async fn ingest_all(&self) -> api::Result<IngestAllReport> {
@@ -95,7 +96,9 @@ impl App {
         if config.discovery.ingest {
             sources.extend(self.discovered_boards(&config).await?);
         }
-        let mut report = loker_sources::ingest_all(&self.store, self.http()?, sources).await?;
+        let mut report =
+            loker_sources::ingest_all(&self.store, self.http()?, sources, config.company_logos)
+                .await?;
         report.notice = notice;
         if let Some(label) = provider_label(&config.providers) {
             report.roles = Some(

@@ -100,6 +100,7 @@ pub fn transform(raw: Value) -> anyhow::Result<NewJob> {
         apply_url: Some(url),
         title,
         company,
+        company_logo: None,
         seniority: None,
         category: s(&raw, "department"),
         employment_type: s(&raw, "employmentType").as_deref().map(employment_type),

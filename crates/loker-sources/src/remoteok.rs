@@ -49,6 +49,7 @@ pub fn transform(raw: Value) -> anyhow::Result<NewJob> {
         apply_url: s("apply_url").or(Some(url)),
         title,
         company,
+        company_logo: None,
         seniority: None,
         category: None,
         employment_type: None,

@@ -38,6 +38,7 @@ pub fn job(
         apply_url: None,
         title: title.into(),
         company: company.into(),
+        company_logo: None,
         seniority: None,
         category: None,
         employment_type: None,
@@ -88,6 +89,25 @@ pub async fn ingest_at(
         skipped: 0,
         complete_ids,
         now,
+        company_logos: false,
+    })
+    .await
+    .unwrap()
+}
+
+pub async fn ingest_logos(
+    s: &Store,
+    source: &str,
+    jobs: &[NewJob],
+    company_logos: bool,
+) -> IngestStats {
+    s.ingest(Batch {
+        source: meta(source),
+        jobs: jobs.to_vec(),
+        skipped: 0,
+        complete_ids: None,
+        now: t0(),
+        company_logos,
     })
     .await
     .unwrap()

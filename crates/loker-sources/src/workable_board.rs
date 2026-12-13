@@ -243,6 +243,7 @@ pub fn transform(source_id: &str, account: &str, raw: Value) -> anyhow::Result<N
         apply_url: item.application_url.filter(|u| !u.is_empty()),
         title: item.title,
         company: item.company_name.unwrap_or_else(|| account.to_string()),
+        company_logo: None,
         seniority: item.experience.as_deref().and_then(level).map(String::from),
         category: crate::categories(
             [item.department.as_deref(), item.function.as_deref()]

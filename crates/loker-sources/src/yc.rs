@@ -167,6 +167,7 @@ pub fn transform(raw: Value) -> anyhow::Result<NewJob> {
         apply_url: Some(link),
         title,
         company,
+        company_logo: None,
         seniority: None,
         category: crate::categories(
             [s("prettyRole"), s("roleSpecificType")]

@@ -87,6 +87,7 @@ fn dummy_job(source: &str, id: &str, title: &str, company: &str, desc: Option<St
         apply_url: None,
         title: title.into(),
         company: company.into(),
+        company_logo: None,
         seniority: None,
         employment_type: None,
         category: None,
@@ -586,6 +587,7 @@ fn fts5_search_never_errors_on_arbitrary_queries() {
             skipped: 0,
             complete_ids: None,
             now: Utc::now(),
+            company_logos: false,
         })
         .await
         .unwrap();

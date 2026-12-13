@@ -123,6 +123,7 @@ pub fn transform(source_id: &str, site: &str, raw: Value) -> anyhow::Result<NewJ
         apply_url: item.apply_url,
         title: item.text,
         company: site.to_string(),
+        company_logo: None,
         seniority: None,
         category: crate::categories(
             [

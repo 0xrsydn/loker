@@ -126,6 +126,7 @@ fn merge(jobs: &[NewJob]) -> NewJob {
             .or_else(|| Some(primary.source_url.clone())),
         title: primary.title.clone(),
         company: primary.company.clone(),
+        company_logo: first(|j| j.company_logo.clone()),
         seniority: first(|j| j.seniority.clone()),
         employment_type: first(|j| j.employment_type.clone()),
         category: {

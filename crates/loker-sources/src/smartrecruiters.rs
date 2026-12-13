@@ -287,6 +287,7 @@ pub fn transform(source_id: &str, company: &str, raw: Value) -> anyhow::Result<N
             .company
             .and_then(|c| c.name)
             .unwrap_or_else(|| company.to_string()),
+        company_logo: None,
         seniority: item
             .experience_level
             .as_ref()

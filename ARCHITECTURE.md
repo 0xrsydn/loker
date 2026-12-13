@@ -144,8 +144,8 @@ if any source has two, all stay separate. A merge keeps the oldest canonical
 job's id. The merged job takes identity and text from employer boards first,
 then by source id; eligibility from a source that names places if any does
 (the narrower statement), then the most confident; pay from the first source
-that states base pay; visa and experience from the first that states them.
-Categories are the union of every listing's, since each is evidence of what
+that states base pay; visa, experience and the company logo from the first
+that states them. Categories are the union of every listing's, since each is evidence of what
 the job is. An ingest rebuilds a job only when one of its listings changes,
 so each row also carries `merge_stamp`, a hash of `dedup.rs`
 (`dedup::STAMP`); when the store opens, rows merged under another stamp are
@@ -635,7 +635,9 @@ A company board on an existing platform (`greenhouse:<board>`) is a config line,
 not code.
 
 **A new field on a job**
-1. Optional on `NewJob`, omitted when empty (rule 5).
+1. Optional on `NewJob`, omitted when empty (rule 5). A field only some
+   installs want (`company_logo`) is dropped in `Store::ingest` behind a
+   config switch, so others' stored jobs don't change.
 2. Each adapter fills it or sets `None`; the compiler lists every one.
 3. A precedence rule in `dedup::merge`.
 4. Storage: nothing. The merged job is stored and hashed as JSON; add a
