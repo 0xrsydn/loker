@@ -1310,11 +1310,11 @@ fn discover_asks_a_search_engine_for_board_pages() {
     assert_eq!(r["finder"], "exa");
     assert_eq!(
         (&r["found"], &r["unreadable"]),
-        (&json!(2), &json!(12)),
+        (&json!(2), &json!(14)),
         "a board named by a job page and its own page counts once: {r:#}"
     );
     assert!(
-        (r["costUsd"].as_f64().unwrap() - 12.0 * 0.097).abs() < 1e-9,
+        (r["costUsd"].as_f64().unwrap() - 14.0 * 0.097).abs() < 1e-9,
         "{r:#}"
     );
     assert_eq!(r["checked"]["live"], 2);
@@ -1331,25 +1331,26 @@ fn discover_asks_a_search_engine_for_board_pages() {
     };
     let sent = |i: usize, field: &str| stub.bodies.lock().unwrap()[i].pointer(field).cloned();
     assert_eq!(
-        (0..6)
+        (0..7)
             .map(|i| (
                 sent(i, "/includeDomains/0").unwrap(),
                 sent(i, "/numResults").unwrap()
             ))
             .collect::<Vec<_>>(),
         [
-            (json!("jobs.ashbyhq.com"), json!(20)),
-            (json!("boards.greenhouse.io"), json!(16)),
-            (json!("jobs.lever.co"), json!(16)),
-            (json!("recruitee.com"), json!(16)),
-            (json!("jobs.smartrecruiters.com"), json!(16)),
-            (json!("apply.workable.com"), json!(16)),
+            (json!("jobs.ashbyhq.com"), json!(16)),
+            (json!("breezy.hr"), json!(14)),
+            (json!("boards.greenhouse.io"), json!(14)),
+            (json!("jobs.lever.co"), json!(14)),
+            (json!("recruitee.com"), json!(14)),
+            (json!("jobs.smartrecruiters.com"), json!(14)),
+            (json!("apply.workable.com"), json!(14)),
         ],
         "a query is one search per ATS, sharing 100 results"
     );
     assert!(excluded(0, "/excludeDomains").is_empty());
     assert!(
-        excluded(7, "/excludeDomains").contains(&"job-boards.greenhouse.io/acme".to_string()),
+        excluded(9, "/excludeDomains").contains(&"job-boards.greenhouse.io/acme".to_string()),
         "a query leaves out what the one before it found"
     );
 
@@ -1372,7 +1373,7 @@ fn discover_asks_a_search_engine_for_board_pages() {
     );
     assert!(r.get("costUsd").is_none(), "Parallel states no cost");
     assert_eq!(
-        excluded(13, "/advanced_settings/source_policy/exclude_domains"),
+        excluded(16, "/advanced_settings/source_policy/exclude_domains"),
         ["job-boards.greenhouse.io/acme"],
         "each ATS's search leaves out that ATS's known boards"
     );
@@ -1386,8 +1387,8 @@ fn discover_asks_a_search_engine_for_board_pages() {
     };
     assert_eq!(
         (searches("/search"), searches("/v1/search")),
-        (12, 72),
-        "six searches per query, a dozen queries by default"
+        (14, 84),
+        "seven searches per query, a dozen queries by default"
     );
     home.json(&[
         "discover",
@@ -1398,7 +1399,7 @@ fn discover_asks_a_search_engine_for_board_pages() {
         "--again",
         "--json",
     ]);
-    assert_eq!(searches("/search"), 18, "--again sends a query anew");
+    assert_eq!(searches("/search"), 21, "--again sends a query anew");
 
     let out = home
         .cmd(&["discover", "--from", "exa", "--query", "unseen", "--json"])

@@ -516,6 +516,7 @@ fn normalize_and_board_invariants() {
     );
     const ATS_ALL: &[Ats] = &[
         Ats::Ashby,
+        Ats::Breezy,
         Ats::Greenhouse,
         Ats::Lever,
         Ats::Recruitee,

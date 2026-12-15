@@ -373,6 +373,25 @@ pub async fn check_board(client: &HttpClient, board: &Board) -> anyhow::Result<B
                 company,
             ))
         }
+        Ats::Breezy => {
+            let spelled = board.slug.to_lowercase();
+            let host = format!("{spelled}.breezy.hr");
+            let api = crate::host_url(&host, "/json");
+            let Some(body) = get_json_unless_missing(client, &api).await? else {
+                return Ok(missing);
+            };
+            let jobs = body.as_array().map(Vec::as_slice).unwrap_or_default();
+            let company = jobs
+                .iter()
+                .find_map(|j| j.pointer("/company/name")?.as_str())
+                .and_then(|name| Company::new(name, None));
+            Ok(BoardCheck::answered(
+                spelled,
+                !jobs.is_empty(),
+                Some(jobs.len() as u32),
+                company,
+            ))
+        }
         Ats::Greenhouse => {
             let api = url(
                 "https://boards-api.greenhouse.io",

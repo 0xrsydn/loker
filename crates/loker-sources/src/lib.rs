@@ -1,4 +1,5 @@
 pub mod ashby;
+pub mod breezy;
 pub mod commoncrawl;
 pub mod decisions;
 pub mod discover;
@@ -52,6 +53,7 @@ pub const SOURCES: &[&str] = &[
     "ycombinator",
     "greenhouse:<board>",
     "ashby:<board>",
+    "breezy:<board>",
     "lever:<site>",
     "recruitee:<board>",
     "smartrecruiters:<company>",
@@ -68,6 +70,7 @@ pub enum Source {
     Ycombinator,
     Greenhouse(String),
     Ashby(String),
+    Breezy(String),
     Lever(String),
     Recruitee(String),
     SmartRecruiters(String),
@@ -99,6 +102,7 @@ impl Source {
             },
             Some(("greenhouse", b)) => Ok(Source::Greenhouse(board(b)?)),
             Some(("ashby", b)) => Ok(Source::Ashby(board(b)?)),
+            Some(("breezy", b)) => Ok(Source::Breezy(board(b)?)),
             Some(("lever", b)) => Ok(Source::Lever(board(b)?)),
             Some(("recruitee", b)) => Ok(Source::Recruitee(board(b)?)),
             Some(("smartrecruiters", b)) => Ok(Source::SmartRecruiters(board(b)?)),
@@ -117,6 +121,7 @@ impl Source {
             Source::Ycombinator => yc::SOURCE_ID.into(),
             Source::Greenhouse(b) => format!("greenhouse:{}", b.to_lowercase()),
             Source::Ashby(b) => format!("ashby:{}", b.to_lowercase()),
+            Source::Breezy(b) => format!("breezy:{}", b.to_lowercase()),
             Source::Lever(b) => format!("lever:{}", b.to_lowercase()),
             Source::Recruitee(b) => format!("recruitee:{}", b.to_lowercase()),
             Source::SmartRecruiters(b) => format!("smartrecruiters:{}", b.to_lowercase()),
@@ -128,6 +133,7 @@ impl Source {
         match self {
             Source::Greenhouse(_)
             | Source::Ashby(_)
+            | Source::Breezy(_)
             | Source::Lever(_)
             | Source::Recruitee(_)
             | Source::SmartRecruiters(_)
@@ -138,6 +144,10 @@ impl Source {
 
     pub fn posting_country(&self, raw: &Value) -> Option<String> {
         match self {
+            Source::Breezy(_) => raw
+                .pointer("/location/country/id")
+                .and_then(Value::as_str)
+                .and_then(alpha2),
             Source::Lever(_) => raw
                 .get("country")
                 .and_then(Value::as_str)
@@ -169,6 +179,7 @@ impl Source {
             Source::Ycombinator
             | Source::Greenhouse(_)
             | Source::Ashby(_)
+            | Source::Breezy(_)
             | Source::Lever(_)
             | Source::Recruitee(_)
             | Source::SmartRecruiters(_)
@@ -187,6 +198,7 @@ impl Source {
         match self {
             Source::Greenhouse(_)
             | Source::Ashby(_)
+            | Source::Breezy(_)
             | Source::Lever(_)
             | Source::Recruitee(_)
             | Source::SmartRecruiters(_) => Some(raw.get("id").and_then(as_string)),
@@ -205,6 +217,7 @@ impl Source {
             Source::Ycombinator => "www.ycombinator.com",
             Source::Greenhouse(_) => "boards-api.greenhouse.io",
             Source::Ashby(_) => "api.ashbyhq.com",
+            Source::Breezy(_) => "breezy.hr",
             Source::Lever(_) => "api.lever.co",
             Source::Recruitee(_) => "recruitee.com",
             Source::SmartRecruiters(_) => "api.smartrecruiters.com",
@@ -228,6 +241,13 @@ impl Source {
             Source::Ycombinator => yc::fetch(client, pages).await,
             Source::Greenhouse(b) => greenhouse::fetch(client, b).await,
             Source::Ashby(b) => ashby::fetch(client, b).await,
+            Source::Breezy(b) => {
+                let stored = match store {
+                    Some(s) => Some(s.live_raw(&self.id()).await?),
+                    None => None,
+                };
+                breezy::fetch(client, b, stored).await
+            }
             Source::Lever(b) => lever::fetch(client, b).await,
             Source::Recruitee(b) => recruitee::fetch(client, b).await,
             Source::SmartRecruiters(b) => {
@@ -252,6 +272,7 @@ impl Source {
             Source::Ycombinator => yc::transform(raw),
             Source::Greenhouse(b) => greenhouse::transform(&id, b, raw),
             Source::Ashby(b) => ashby::transform(&id, b, raw),
+            Source::Breezy(b) => breezy::transform(&id, b, raw),
             Source::Lever(b) => lever::transform(&id, b, raw),
             Source::Recruitee(b) => recruitee::transform(&id, b, raw),
             Source::SmartRecruiters(b) => smartrecruiters::transform(&id, b, raw),
@@ -264,6 +285,7 @@ impl Source {
     pub fn board(&self) -> Option<Board> {
         match self {
             Source::Ashby(slug) => Board::new(Ats::Ashby, slug),
+            Source::Breezy(slug) => Board::new(Ats::Breezy, slug),
             Source::Greenhouse(slug) => Board::new(Ats::Greenhouse, slug),
             Source::Lever(slug) => Board::new(Ats::Lever, slug),
             Source::Recruitee(slug) => Board::new(Ats::Recruitee, slug),
@@ -278,6 +300,7 @@ impl From<&Board> for Source {
     fn from(b: &Board) -> Self {
         match b.ats {
             Ats::Ashby => Source::Ashby(b.slug.clone()),
+            Ats::Breezy => Source::Breezy(b.slug.clone()),
             Ats::Greenhouse => Source::Greenhouse(b.slug.clone()),
             Ats::Lever => Source::Lever(b.slug.clone()),
             Ats::Recruitee => Source::Recruitee(b.slug.clone()),

@@ -14,7 +14,7 @@ const DATA: &str = "https://data.commoncrawl.org";
 const CLUSTER_TIMEOUT: Duration = Duration::from_secs(900);
 const BLOCK_PAUSE: Duration = Duration::from_millis(200);
 
-pub const HOSTS: [&str; 11] = [
+pub const HOSTS: [&str; 12] = [
     "co,lever,eu,jobs)/",
     "co,lever,jobs)/",
     "com,ashbyhq,jobs)/",
@@ -22,6 +22,7 @@ pub const HOSTS: [&str; 11] = [
     "com,smartrecruiters,careers)/",
     "com,smartrecruiters,jobs)/",
     "com,workable,apply)/",
+    "hr,breezy,",
     "io,greenhouse,boards)/",
     "io,greenhouse,eu,boards)/",
     "io,greenhouse,eu,job-boards)/",

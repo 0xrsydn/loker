@@ -12,6 +12,7 @@ fn only_boards_that_list_nothing_but_remote_jobs_are_remote_only() {
         ("greenhouse:acme", false),
         ("ashby:acme", false),
         ("lever:acme", false),
+        ("breezy:tuner", false),
         ("recruitee:acme", false),
         ("smartrecruiters:acme", false),
         ("workable:acme", false),

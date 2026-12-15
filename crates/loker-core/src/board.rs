@@ -11,6 +11,7 @@ use url::Url;
 #[serde(rename_all = "lowercase")]
 pub enum Ats {
     Ashby,
+    Breezy,
     Greenhouse,
     Lever,
     Recruitee,
@@ -19,8 +20,9 @@ pub enum Ats {
 }
 
 impl Ats {
-    pub const ALL: [Ats; 6] = [
+    pub const ALL: [Ats; 7] = [
         Ats::Ashby,
+        Ats::Breezy,
         Ats::Greenhouse,
         Ats::Lever,
         Ats::Recruitee,
@@ -31,6 +33,7 @@ impl Ats {
     pub fn as_str(self) -> &'static str {
         match self {
             Ats::Ashby => "ashby",
+            Ats::Breezy => "breezy",
             Ats::Greenhouse => "greenhouse",
             Ats::Lever => "lever",
             Ats::Recruitee => "recruitee",
@@ -325,12 +328,21 @@ impl Board {
                     page_slug(first, WORKABLE_PATHS)?.to_lowercase(),
                 ),
             },
-            _ => match host.strip_suffix(".recruitee.com") {
-                Some(sub) if !sub.contains('.') && !RECRUITEE_HOSTS.contains(&sub) => {
+            _ => {
+                if let Some(sub) = host.strip_suffix(".recruitee.com")
+                    && !sub.contains('.')
+                    && !RECRUITEE_HOSTS.contains(&sub)
+                {
                     (Ats::Recruitee, sub.to_string())
+                } else if let Some(sub) = host.strip_suffix(".breezy.hr")
+                    && !sub.contains('.')
+                    && !BREEZY_HOSTS.contains(&sub)
+                {
+                    (Ats::Breezy, sub.to_string())
+                } else {
+                    return None;
                 }
-                _ => return None,
-            },
+            }
         };
         Board::new(ats, &slug)
     }
@@ -407,6 +419,30 @@ fn web_url(raw: &str) -> Option<Url> {
         .or_else(|| Url::parse(&format!("https://{raw}")).ok())?;
     matches!(url.scheme(), "http" | "https").then_some(url)
 }
+
+const BREEZY_HOSTS: &[&str] = &[
+    "www",
+    "api",
+    "app",
+    "gallery-cdn",
+    "cdn",
+    "blog",
+    "help",
+    "support",
+    "status",
+    "docs",
+    "developers",
+    "resources",
+    "marketing",
+    "partners",
+    "assets",
+    "static",
+    "mail",
+    "login",
+    "signup",
+    "go",
+    "info",
+];
 
 const RECRUITEE_HOSTS: &[&str] = &[
     "www",
