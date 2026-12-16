@@ -3,6 +3,8 @@ set -eu
 
 REPO="0xrsydn/loker"
 BIN_NAME="loker"
+TARGETS="linux-x64 linux-arm64 darwin-arm64 darwin-x64"
+SOURCE_INSTALL="cargo install --locked --git https://github.com/$REPO $BIN_NAME"
 
 say() {
     printf 'loker-install: %s\n' "$*"
@@ -23,17 +25,27 @@ release's SHA256SUMS, and installs it without sudo.
   curl -fsSL https://raw.githubusercontent.com/0xrsydn/loker/main/install.sh | sh
   curl -fsSL https://raw.githubusercontent.com/0xrsydn/loker/main/install.sh | sh -s -- --version v0.0.1
 
-Usage: install.sh [--version <tag>] [--dir <path>]
+Usage: install.sh [--version <tag>] [--dir <path>] [--target <os-arch>]
+
+The script asks nothing. It works out the machine by itself, and a flag or
+an environment variable overrides each choice.
 
 Options:
-  --version <tag>  Release tag to install, for example v0.0.1 (default: the latest release)
-  --dir <path>     Install directory (default: $HOME/.local/bin)
-  -h, --help       Show this help
+  --version <tag>     Release tag to install, for example v0.0.1 (default: the latest release)
+  --dir <path>        Install directory (default: $XDG_BIN_HOME, or $HOME/.local/bin)
+  --target <os-arch>  Binary to install instead of the one detected:
+                      linux-x64, linux-arm64, darwin-arm64 or darwin-x64
+  -h, --help          Show this help
 
 Environment (flags win):
   LOKER_VERSION      release tag to install
   LOKER_INSTALL_DIR  install directory
+  LOKER_TARGET       binary to install
   LOKER_GITHUB_URL   GitHub base URL, for a mirror (default: https://github.com)
+
+The Linux binaries are static, so they run on any distribution, Alpine and
+NixOS included. To uninstall, delete the installed file; your data is in
+~/.loker.
 USAGE
 }
 
@@ -43,11 +55,12 @@ has() {
 
 fetch() {
     if has curl; then
-        curl --fail --silent --show-error --location --retry 3 --output "$2" "$1"
-    elif has wget; then
-        wget --quiet --tries=3 --output-document="$2" "$1"
+        case "$1" in
+            https://*) curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location --retry 3 --output "$2" "$1" ;;
+            *) curl --fail --silent --show-error --location --retry 3 --output "$2" "$1" ;;
+        esac
     else
-        err "need curl or wget to download files"
+        wget -q -O "$2" "$1"
     fi
 }
 
@@ -57,35 +70,63 @@ sha256_of() {
     elif has shasum; then
         shasum -a 256 "$1" | cut -d ' ' -f 1
     else
-        err "need sha256sum or shasum to verify the download"
+        openssl dgst -sha256 "$1" | awk '{ print $NF }'
     fi
+}
+
+require_tools() {
+    missing=""
+    has curl || has wget || missing="$missing
+  curl or wget, to download the binary"
+    has sha256sum || has shasum || has openssl || missing="$missing
+  sha256sum, shasum or openssl, to verify it"
+    for tool in uname mktemp awk cut sed; do
+        has "$tool" || missing="$missing
+  $tool"
+    done
+    [ -z "$missing" ] || err "this script needs tools that are not installed:$missing
+Install them with your package manager and run it again."
+}
+
+unsupported() {
+    err "$1
+Prebuilt binaries: $TARGETS (choose one with --target).
+Anywhere else, build from source: $SOURCE_INSTALL"
 }
 
 running_under_rosetta() {
     [ "$(sysctl -n sysctl.proc_translated 2>/dev/null || echo 0)" = 1 ]
 }
 
-detect_asset() {
+detect_target() {
     os="$(uname -s)"
     arch="$(uname -m)"
 
     case "$os" in
         Linux) os=linux ;;
         Darwin) os=darwin ;;
-        *) err "unsupported OS: $os (supported: Linux, macOS; on Windows use WSL)" ;;
+        MINGW* | MSYS* | CYGWIN*) unsupported "there is no Windows binary yet. Run this inside WSL instead." ;;
+        *) unsupported "no prebuilt binary for $os." ;;
     esac
 
     case "$arch" in
         x86_64 | amd64) arch=x64 ;;
         aarch64 | arm64) arch=arm64 ;;
-        *) err "unsupported CPU architecture: $arch (supported: x86_64, arm64)" ;;
+        *) unsupported "no prebuilt binary for $arch CPUs." ;;
     esac
 
     if [ "$os" = darwin ] && [ "$arch" = x64 ] && running_under_rosetta; then
         arch=arm64
     fi
 
-    echo "$BIN_NAME-$os-$arch"
+    echo "$os-$arch"
+}
+
+known_target() {
+    case " $TARGETS " in
+        *" $1 "*) return 0 ;;
+    esac
+    return 1
 }
 
 print_path_hint() {
@@ -93,18 +134,24 @@ print_path_hint() {
         *":$install_dir:"*) return ;;
     esac
 
+    say "$install_dir is not on your PATH."
     case "${SHELL:-}" in
-        */fish) line="fish_add_path $install_dir" ;;
-        */zsh) line="echo 'export PATH=\"$install_dir:\$PATH\"' >> ~/.zshrc" ;;
-        *) line="echo 'export PATH=\"$install_dir:\$PATH\"' >> ~/.bashrc" ;;
+        */fish)
+            say "  fish_add_path $install_dir"
+            return
+            ;;
+        */zsh) profile="$HOME/.zshrc" ;;
+        */bash) profile="$HOME/.bashrc" ;;
+        *) profile="$HOME/.profile" ;;
     esac
-    say "$install_dir is not on your PATH. Add it with:"
-    say "  $line"
+    say "For this shell:      export PATH=\"$install_dir:\$PATH\""
+    say "For every new shell: add that line to $profile"
 }
 
 main() {
     version="${LOKER_VERSION:-}"
-    install_dir="${LOKER_INSTALL_DIR:-${HOME:?HOME is not set}/.local/bin}"
+    install_dir="${LOKER_INSTALL_DIR:-${XDG_BIN_HOME:-${HOME:?HOME is not set}/.local/bin}}"
+    target="${LOKER_TARGET:-}"
     github_url="${LOKER_GITHUB_URL:-https://github.com}"
 
     while [ "${1+given}" = given ]; do
@@ -117,6 +164,11 @@ main() {
             --dir)
                 [ "${2+given}" = given ] || err "--dir needs a value"
                 install_dir="$2"
+                shift 2
+                ;;
+            --target)
+                [ "${2+given}" = given ] || err "--target needs a value"
+                target="$2"
                 shift 2
                 ;;
             -h | --help)
@@ -134,7 +186,12 @@ main() {
     esac
     github_url="$(printf '%s' "$github_url" | sed 's:/*$::')"
 
-    asset="$(detect_asset)"
+    require_tools
+    if [ -z "$target" ]; then
+        target="$(detect_target)"
+    fi
+    known_target "$target" || unsupported "unknown target: $target."
+    asset="$BIN_NAME-$target"
 
     tmp_dir="$(mktemp -d 2>/dev/null || mktemp -d -t loker-install)"
     trap 'rm -rf "$tmp_dir"' EXIT
@@ -165,13 +222,18 @@ main() {
     [ "$actual" = "$expected" ] ||
         err "checksum mismatch for $asset: expected $expected, got $actual"
 
-    chmod 0755 "$tmp_dir/$asset"
-    installed_version="$("$tmp_dir/$asset" --version 2>/dev/null)" ||
-        err "the downloaded binary does not run on this system"
-
     mkdir -p "$install_dir" || err "cannot create $install_dir"
     staged="$install_dir/.$BIN_NAME.tmp.$$"
-    if ! { cp "$tmp_dir/$asset" "$staged" && chmod 0755 "$staged" && mv -f "$staged" "$install_dir/$BIN_NAME"; }; then
+    if ! { cp "$tmp_dir/$asset" "$staged" && chmod 0755 "$staged"; }; then
+        rm -f "$staged"
+        err "cannot write to $install_dir (choose another directory with --dir)"
+    fi
+    if ! installed_version="$("$staged" --version 2>/dev/null)"; then
+        rm -f "$staged"
+        err "$asset does not run on this machine. If it is the wrong one, choose with --target ($TARGETS).
+If $install_dir is mounted noexec, choose another directory with --dir."
+    fi
+    if ! mv -f "$staged" "$install_dir/$BIN_NAME"; then
         rm -f "$staged"
         err "cannot write $install_dir/$BIN_NAME"
     fi
