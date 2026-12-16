@@ -63,15 +63,18 @@ Koper, a pink locker.
 
 ## Quick start
 
-Install with Cargo (Rust 1.88 or newer and a C compiler):
+Install the prebuilt binary (Linux and macOS, x86_64 and arm64):
 
 ```sh
-cargo install --locked --git https://github.com/0xrsydn/loker loker
+curl -fsSL https://raw.githubusercontent.com/0xrsydn/loker/main/install.sh | sh
 ```
 
-or with Nix:
+It checks the download against the release's checksums and installs to
+`~/.local/bin`, without sudo. Or pick another way:
 
 ```sh
+npm install --global loker        # or run it once: npx loker --help
+cargo install --locked --git https://github.com/0xrsydn/loker loker   # from source: Rust 1.88+ and a C compiler
 nix profile install github:0xrsydn/loker
 ```
 
@@ -140,8 +143,9 @@ Most other clients take a stdio server in their config file, in this shape:
 
 Run these in order.
 
-1. `loker --version`. If it is missing, install it with the `cargo install`
-   line under [Quick start](#quick-start).
+1. `loker --version`. If it is missing, install it with the `curl` line
+   under [Quick start](#quick-start), then put `~/.local/bin` on `PATH` if
+   the installer says it is not.
 2. `loker config init --country <ISO code>` with the person's country. It
    refuses to overwrite a config that exists; keep the one that is there.
 3. `loker ingest --all`. It can take a few minutes. Run it once, not in a
