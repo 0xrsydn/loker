@@ -1,0 +1,33 @@
+{
+  "name": "loker",
+  "version": "0.0.1",
+  "description": "Self-hosted job aggregator with eligibility-aware search: who can apply from where. CLI and MCP server.",
+  "license": "MIT OR Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/0xrsydn/loker.git"
+  },
+  "homepage": "https://github.com/0xrsydn/loker#readme",
+  "bugs": "https://github.com/0xrsydn/loker/issues",
+  "keywords": [
+    "jobs",
+    "job-aggregator",
+    "remote-jobs",
+    "mcp",
+    "mcp-server",
+    "cli"
+  ],
+  "engines": {
+    "node": ">=16"
+  },
+  "bin": {
+    "loker": "scripts/loker.js"
+  },
+  "files": [
+    "scripts/loker.js",
+    "scripts/install.js"
+  ],
+  "scripts": {
+    "postinstall": "node scripts/install.js"
+  }
+}

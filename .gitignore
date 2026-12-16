@@ -12,3 +12,6 @@ eval/**/*.log
 /.mcp.json
 /.pi/
 /.agents/mcp_config.json
+node_modules/
+/bin/
+*.tgz

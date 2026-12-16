@@ -93,6 +93,41 @@ with write access (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`),
 them it does nothing, so forks still pass. `NIX_CACHE_TO=file:///tmp/cache`
 tries it without touching R2.
 
+## Installers
+
+Three ways to install without a toolchain, all serving the same four release
+binaries (`loker-linux-x64`, `loker-linux-arm64`, `loker-darwin-arm64`,
+`loker-darwin-x64`; the Linux ones are static musl builds):
+
+- `install.sh` downloads the binary for the machine from a GitHub release,
+  checks it against the release's `SHA256SUMS`, runs it once, and moves it
+  into `~/.local/bin`. `sh install.sh --help` lists its flags and
+  environment. `LOKER_GITHUB_URL` points it at a mirror, or at a local server
+  to try it.
+- The npm package (`package.json`, `scripts/`) holds no binary. Its
+  `postinstall` (`scripts/install.js`) downloads the one for the package's
+  own version and checks it the same way. Package managers that skip install
+  scripts are covered by the launcher (`scripts/loker.js`), which installs on
+  first run and logs to stderr, because stdout belongs to `loker mcp`. A
+  package directory that cannot be written (a root-owned global install)
+  falls back to a per-user cache directory. `LOKER_BINARY_URL` installs a
+  local file or another URL instead, with `LOKER_BINARY_SHA256` to check it;
+  in a clone, `npm install` downloads nothing unless that is set.
+- `cargo install` and the Nix flake build from source.
+
+## Releasing
+
+1. Set the new version in `Cargo.toml` (`[workspace.package]`) and in
+   `package.json`, and commit. The release workflow fails when the two
+   differ, or when the tag names another version.
+2. Tag that commit and push the tag: `git tag v0.0.2 && git push origin v0.0.2`.
+   `.github/workflows/release.yml` builds the four binaries, writes
+   `SHA256SUMS`, and creates the GitHub release with them and `install.sh`.
+   It also builds, without publishing, on a pull request that touches a
+   manifest, the installers or the workflow.
+3. When the release has its binaries, run `npm publish` from the repo root.
+   Publish after the release, not before: the package downloads from it.
+
 ## The README art
 
 `docs/assets/banner.svg` and `docs/assets/social-preview.png` are drawn from

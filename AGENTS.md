@@ -47,6 +47,9 @@ crates/loker/            App facade, CLI (main.rs), MCP (mcp.rs), tests/e2e.rs
   skill/SKILL.md         the agent skill `loker skill show` prints; a test checks every command and flag it names
 schema/v1/               JSON Schemas generated from the api types
 contrib/systemd/         unattended ingest service + timer
+install.sh               the `curl | sh` installer: a release binary, checksum-verified, into ~/.local/bin
+package.json, scripts/   the npm package: a launcher and an installer that download the release binary; no binary inside
+.github/workflows/       ci.yml (nix flake check) and release.yml (four binaries and a release per v* tag)
 eval/search/             manual search-ranking eval (Python, LLM-judged); not in CI
 eval/agent/              manual end-to-end agent eval (Pi + DeepSeek over MCP); not in CI
 eval/role/               manual role-classifier eval against LLM-labelled jobs; not in CI
