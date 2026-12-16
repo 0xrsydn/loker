@@ -14,6 +14,7 @@ from where), and searched over a CLI and an MCP server.
 | File | For |
 |---|---|
 | [README.md](README.md) | What loker does and how to run it |
+| [docs/](docs/) | The reference behind the README: every command, config.toml, how verdicts, merging and closing work, discovery, the MCP server, tests and CI |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | The pipeline, where code goes, the rules and trade-offs, checklists for a new source or field, when the design should change |
 
 ## Map
@@ -111,7 +112,7 @@ dev database with `cp eval/role/snapshot.db .loker-dev/loker.db`.
   (`LOKER_FETCH_BASE` points every adapter at it) and `loker verify` (one page
   per source) over repeated live ingests.
 - **No comments:** say it in names, types and tests; a decision goes in
-  ARCHITECTURE.md, README.md or an eval README. `lint/comment_ratchet.py`
+  ARCHITECTURE.md, README.md, `docs/` or an eval README. `lint/comment_ratchet.py`
   fails CI when a file gains a comment line and when one is deleted without
   `--update`. Doc comments on `JsonSchema` and clap types are output (schema
   descriptions, `--help`) and are not counted. `/delete-comment` runs a pass.
@@ -126,6 +127,7 @@ dev database with `cp eval/role/snapshot.db .loker-dev/loker.db`.
 - For a refactor, show that behaviour didn't change. The existing tests should
   pass unedited; for dedup or store changes, comparing databases from the old
   and new binaries is a good check.
-- Update README.md or ARCHITECTURE.md in the same commit when behaviour or a
-  rule changes.
+- Update README.md, the page in `docs/` or ARCHITECTURE.md in the same commit
+  when behaviour or a rule changes. The README stays short: detail goes in
+  `docs/`.
 - GitHub is the primary repo; the Forgejo copy is a read-only mirror.
