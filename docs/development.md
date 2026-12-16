@@ -101,9 +101,15 @@ binaries (`loker-linux-x64`, `loker-linux-arm64`, `loker-darwin-arm64`,
 
 - `install.sh` downloads the binary for the machine from a GitHub release,
   checks it against the release's `SHA256SUMS`, runs it once, and moves it
-  into `~/.local/bin`. `sh install.sh --help` lists its flags and
-  environment. `LOKER_GITHUB_URL` points it at a mirror, or at a local server
-  to try it.
+  into `~/.local/bin`. It never prompts, because a script read from a pipe
+  has no terminal to ask on: it detects the machine, and `--version`, `--dir`
+  and `--target` (or their environment variables) override each choice.
+  `sh install.sh --help` lists them. The binary is run from the install
+  directory, not from the temporary one, so a `/tmp` mounted `noexec` does
+  not fail the install. `LOKER_GITHUB_URL` points it at a mirror, or at a
+  local server to try it, which is how the release workflow's `installer`
+  job runs it on Ubuntu (x64 and arm64), macOS, Alpine and Amazon Linux 2
+  before anything is published.
 - The npm package (`package.json`, `scripts/`) holds no binary. Its
   `postinstall` (`scripts/install.js`) downloads the one for the package's
   own version and checks it the same way. Package managers that skip install

@@ -101,9 +101,84 @@ jobs:
           path: loker-${{ matrix.asset }}
           if-no-files-found: error
 
+  installer:
+    name: install.sh on ${{ matrix.name }}
+    needs: build
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Ubuntu x64
+            os: ubuntu-latest
+            asset: linux-x64
+          - name: Ubuntu arm64
+            os: ubuntu-24.04-arm
+            asset: linux-arm64
+          - name: macOS arm64
+            os: macos-15
+            asset: darwin-arm64
+          - name: Alpine, BusyBox wget
+            os: ubuntu-latest
+            asset: linux-x64
+            image: alpine:latest
+          - name: Amazon Linux 2, old glibc
+            os: ubuntu-latest
+            asset: linux-x64
+            image: amazonlinux:2
+    env:
+      LOKER_GITHUB_URL: http://127.0.0.1:8731
+      RELEASE_DIR: served/0xrsydn/loker/releases/latest/download
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: loker-${{ matrix.asset }}
+          path: ${{ env.RELEASE_DIR }}
+
+      - name: Serve a release like GitHub's from this machine
+        run: |
+          cp install.sh served/install.sh
+          cd "$RELEASE_DIR"
+          if command -v sha256sum >/dev/null; then
+            sha256sum "loker-${{ matrix.asset }}" > SHA256SUMS
+          else
+            shasum -a 256 "loker-${{ matrix.asset }}" > SHA256SUMS
+          fi
+          cd "$GITHUB_WORKSPACE"
+          nohup python3 -m http.server 8731 --bind 127.0.0.1 --directory served >/dev/null 2>&1 &
+          sleep 2
+
+      - name: Install on the runner and run it
+        if: matrix.image == ''
+        run: |
+          curl -fsSL "$LOKER_GITHUB_URL/install.sh" | HOME="$RUNNER_TEMP/home" sh
+          "$RUNNER_TEMP/home/.local/bin/loker" --version
+
+      - name: Install in the container and run it
+        if: matrix.image != ''
+        run: |
+          fetch='wget -qO-'
+          if [ "${{ matrix.image }}" = amazonlinux:2 ]; then fetch='curl -fsSL'; fi
+          docker run --rm --network host -e LOKER_GITHUB_URL "${{ matrix.image }}" \
+            sh -c "$fetch \$LOKER_GITHUB_URL/install.sh | sh && \$HOME/.local/bin/loker --version"
+
+      - name: A wrong checksum is refused
+        if: matrix.image == ''
+        run: |
+          echo "0000000000000000000000000000000000000000000000000000000000000000  loker-${{ matrix.asset }}" > "$RELEASE_DIR/SHA256SUMS"
+          if curl -fsSL "$LOKER_GITHUB_URL/install.sh" | HOME="$RUNNER_TEMP/refused" sh; then
+            echo "install.sh accepted a binary that does not match its checksum"
+            exit 1
+          fi
+          test ! -e "$RUNNER_TEMP/refused/.local/bin/loker"
+
   publish:
     name: Attach binaries to the release
-    needs: build
+    needs: [build, installer]
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:

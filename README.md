@@ -69,8 +69,11 @@ Install the prebuilt binary (Linux and macOS, x86_64 and arm64):
 curl -fsSL https://raw.githubusercontent.com/0xrsydn/loker/main/install.sh | sh
 ```
 
-It checks the download against the release's checksums and installs to
-`~/.local/bin`, without sudo. Or pick another way:
+It asks nothing: it picks the binary for your machine, checks it against the
+release's checksums, and installs to `~/.local/bin` without sudo. The Linux
+binaries are static, so any distribution works. `--version`, `--dir` and
+`--target` override its choices (`sh -s -- --help` after the pipe lists
+them). Or pick another way:
 
 ```sh
 npm install --global loker        # or run it once: npx loker --help
