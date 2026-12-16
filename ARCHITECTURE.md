@@ -2,7 +2,8 @@
 
 How loker is put together, the rules every change follows, and when the design
 should change. Read this before changing anything in `loker-core` or adding a
-source. The README covers what loker does and how to run it.
+source. The README covers what loker does and how to run it, and `docs/` has the
+reference for each part.
 
 ## The pipeline
 

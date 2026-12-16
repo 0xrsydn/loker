@@ -1,0 +1,101 @@
+# Development
+
+[ARCHITECTURE.md](../ARCHITECTURE.md) has the pipeline, the rules every change
+follows, and when the design should change. Read it before changing the core or
+adding a source. Coding agents start at [AGENTS.md](../AGENTS.md).
+
+## Set up
+
+You need Rust 1.88 or newer and a C compiler (SQLite is built in).
+
+```sh
+git clone https://github.com/0xrsydn/loker && cd loker
+export LOKER_HOME="$PWD/.loker-dev"   # keep development away from your real ~/.loker
+cargo run -- config init --country ID
+cargo run -- ingest --all
+cargo run -- search engineer --country ID --tz 7
+```
+
+With Nix, `nix develop` gives the pinned toolchain, sqlite, litestream and
+secretspec, and `nix build` builds the binary reproducibly
+(`./result/bin/loker`). With nix-direnv, `direnv allow` loads that shell on
+`cd` and sets `LOKER_HOME` to `./.loker-dev` for you.
+
+## Check a change
+
+```sh
+cargo test                                  # all tests, offline, a few seconds
+cargo clippy --all-targets -- -D warnings
+cargo fmt                                   # CI fails on unformatted code
+python3 lint/comment_ratchet.py --check     # no new comments
+nix flake check                             # what CI runs: release build, tests, clippy, rustfmt, comments
+```
+
+`lint/comment_ratchet.py --check` runs in `nix flake check` too: no file may
+gain a comment line (see AGENTS.md).
+
+## Layout
+
+Every operation is defined once and every interface calls it the same way:
+
+```
+CLI flags ──┐                                     ┌── loker_core::api (search_jobs, stats)
+MCP args  ──┼─► params (api::*Params) ─► App ─────┤   (+ sources_eval)
+REST body ──┘   (later)                           └── loker_sources::ingest
+```
+
+Params and results are plain serde + schemars types in `loker_core::api` (contract
+version 1). Adapters only parse input and render output, so `loker search --json`
+prints exactly what the MCP tool returns as structured content.
+
+| Crate | Role |
+|---|---|
+| `loker-core` | Domain model, eligibility verdicts, `normalize` (match keys, URLs, pay, locations), `dedup` (which listings are one job and what that job says, with no IO), the SQLite store that loads rows for those rules and writes their answers, and `api`: the typed v1 contract plus the store-only operations. No transport code. |
+| `loker-sources` | Adapters (`fetch` + `transform` each): Himalayas, Jobicy, Remote OK, We Work Remotely, Y Combinator, Workable (search and boards), Greenhouse, Ashby, Lever, Recruitee, SmartRecruiters; `Source` dispatch and `ingest`, the one fetch → transform → store path |
+| `loker` | `App`, the handle every adapter holds; the CLI (`main.rs`) and MCP adapter (`mcp.rs`) |
+
+The v1 contract is committed as JSON Schemas in `schema/v1/` (`loker schema
+--out schema/v1` regenerates them); a test fails if the code and the committed
+files disagree, so contract changes are always deliberate.
+
+## Tests
+
+- `crates/loker-core/tests/`: dedup rules (order independence, blocked merges,
+  a table of `dedup::cluster` cases),
+  lifecycle (closing, reopening, truncated fetches, expiry with a moved clock),
+  search (eligible jobs behind many ineligible ones, offset paging, every SQL
+  filter against the rules it stands for) and storage (every JSON path the SQL
+  reads still resolves).
+- `eval/scale/` (manual): an older and a newer binary on copies of a real or
+  synthetic database, the same results case by case, and their latency; and
+  an offline replay of a real ingest, the same database from both.
+- `crates/loker/tests/e2e.rs`: the real binary against a local stub serving one
+  hand-written payload per adapter: ingest, idempotent re-runs, order
+  independence, CLI = MCP parity, closing through a real fetch, `verify`,
+  config-driven `ingest --all` (a failing source, a disabled one, a display
+  name), and schema drift. `LOKER_FETCH_BASE` points every adapter at the stub (or at a
+  caching proxy).
+
+## CI
+
+`nix flake check` builds the release binary, runs every test, runs clippy
+with warnings denied and checks formatting with rustfmt; CI runs it on every
+push and pull request. CI reads build dependencies from a public, signed Nix
+cache on Cloudflare R2 (alongside cache.nixos.org), and pushes to `main` refill
+it (`.github/push-nix-cache.sh`). Reads are public, through the
+cache.rasyidanaf.com gateway (a Cloudflare Worker), every path is signed by
+`loker-ci-1`, and if the cache is unreachable Nix builds instead. The push
+uploads only what cache.nixos.org doesn't serve: crane's compiled
+dependencies and the vendored crate sources; per-commit outputs (the binary,
+clippy, fmt, the filtered source) would never be reused. It needs an R2 token
+with write access (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`),
+`R2_ENDPOINT` and the `loker-ci-1` signing key (`NIX_SIGNING_KEY`); without
+them it does nothing, so forks still pass. `NIX_CACHE_TO=file:///tmp/cache`
+tries it without touching R2.
+
+## The README art
+
+`docs/assets/banner.svg` and `docs/assets/social-preview.png` are drawn from
+Koper's rig, which lives with the site's design system and not in this repo.
+They are committed as files, so nothing here depends on it. The banner's words
+are outlines, because an SVG shown on GitHub may not load a font.
