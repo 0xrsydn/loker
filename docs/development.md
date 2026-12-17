@@ -123,15 +123,20 @@ binaries (`loker-linux-x64`, `loker-linux-arm64`, `loker-darwin-arm64`,
 
 ## Releasing
 
-1. Set the new version in `Cargo.toml` (`[workspace.package]`) and in
+1. Rename `## [Unreleased]` in `CHANGELOG.md` to the new version and date, add
+   a fresh empty `## [Unreleased]` above it, and fix the two links at the
+   bottom.
+2. Set the same version in `Cargo.toml` (`[workspace.package]`) and in
    `package.json`, and commit. The release workflow fails when the two
-   differ, or when the tag names another version.
-2. Tag that commit and push the tag: `git tag v0.0.2 && git push origin v0.0.2`.
+   differ, when the tag names another version, or when `CHANGELOG.md` has no
+   entry for it.
+3. Tag that commit and push the tag: `git tag v0.1.0 && git push origin v0.1.0`.
    `.github/workflows/release.yml` builds the four binaries, writes
    `SHA256SUMS`, and creates the GitHub release with them and `install.sh`.
+   The release notes are that version's section of `CHANGELOG.md`.
    It also builds, without publishing, on a pull request that touches a
    manifest, the installers or the workflow.
-3. When the release has its binaries, run `npm publish` from the repo root.
+4. When the release has its binaries, run `npm publish` from the repo root.
    Publish after the release, not before: the package downloads from it.
 
 ## The README art

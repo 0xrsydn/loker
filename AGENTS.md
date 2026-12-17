@@ -134,6 +134,13 @@ dev database with `cp eval/role/snapshot.db .loker-dev/loker.db`.
 - For a refactor, show that behaviour didn't change. The existing tests should
   pass unedited; for dedup or store changes, comparing databases from the old
   and new binaries is a good check.
+- A change a user would notice (a command, a flag, a tool, the config, the JSON
+  contract, a fix) gets a line under `## [Unreleased]` in CHANGELOG.md, in the
+  same commit. Write it for the person upgrading, not as the commit message:
+  group it under Added, Changed, Deprecated, Removed, Fixed or Security, say
+  what they see, and start a breaking change with **Breaking:**. Leave out
+  refactors, tests, CI and dependency bumps. Versions follow SemVer, and below
+  1.0.0 a release that breaks something raises the minor number.
 - Update README.md, the page in `docs/` or ARCHITECTURE.md in the same commit
   when behaviour or a rule changes. The README stays short: detail goes in
   `docs/`.
