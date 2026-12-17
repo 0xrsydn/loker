@@ -32,7 +32,7 @@ jobs:
     name: Versions agree
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
       - name: Cargo.toml and package.json carry the same version
@@ -71,11 +71,11 @@ jobs:
             target: x86_64-apple-darwin
             asset: darwin-x64
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
         with:
           targets: ${{ matrix.target }}
 
@@ -98,7 +98,7 @@ jobs:
         if: matrix.target != 'x86_64-apple-darwin'
         run: ./loker-${{ matrix.asset }} --version
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: loker-${{ matrix.asset }}
           path: loker-${{ matrix.asset }}
@@ -133,11 +133,11 @@ jobs:
       LOKER_GITHUB_URL: http://127.0.0.1:8731
       RELEASE_DIR: served/0xrsydn/loker/releases/latest/download
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: loker-${{ matrix.asset }}
           path: ${{ env.RELEASE_DIR }}
@@ -186,8 +186,10 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
           sparse-checkout: |
@@ -197,7 +199,7 @@ jobs:
           sparse-checkout-cone-mode: false
           path: src
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           pattern: loker-*
           merge-multiple: true
@@ -208,10 +210,20 @@ jobs:
       - name: Take the release notes from CHANGELOG.md
         run: sh src/scripts/release-notes.sh "$RELEASE_TAG" src/CHANGELOG.md > RELEASE_NOTES.md
 
-      - uses: softprops/action-gh-release@v2
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8
+        with:
+          subject-path: |
+            loker-linux-x64
+            loker-linux-arm64
+            loker-darwin-arm64
+            loker-darwin-x64
+
+      - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65
         with:
           tag_name: ${{ env.RELEASE_TAG }}
           body_path: RELEASE_NOTES.md
+          draft: true
+          fail_on_unmatched_files: true
           files: |
             loker-linux-x64
             loker-linux-arm64
@@ -219,3 +231,8 @@ jobs:
             loker-darwin-x64
             SHA256SUMS
             src/install.sh
+
+      - name: Publish the release once every file is on it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false

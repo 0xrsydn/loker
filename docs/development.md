@@ -133,11 +133,26 @@ binaries (`loker-linux-x64`, `loker-linux-arm64`, `loker-darwin-arm64`,
 3. Tag that commit and push the tag: `git tag v0.1.0 && git push origin v0.1.0`.
    `.github/workflows/release.yml` builds the four binaries, writes
    `SHA256SUMS`, and creates the GitHub release with them and `install.sh`.
-   The release notes are that version's section of `CHANGELOG.md`.
+   The release notes are that version's section of `CHANGELOG.md`. The
+   release is created as a draft, gets every file, and is published last, so
+   the install script's "latest" never points at a release that is half
+   uploaded. The binaries carry build provenance attestations.
    It also builds, without publishing, on a pull request that touches a
    manifest, the installers or the workflow.
 4. When the release has its binaries, run `npm publish` from the repo root.
    Publish after the release, not before: the package downloads from it.
+
+### Checking a download
+
+```sh
+sha256sum --check --ignore-missing SHA256SUMS
+gh attestation verify loker-linux-x64 --repo 0xrsydn/loker
+```
+
+The install script and the npm package check `SHA256SUMS` themselves. The
+attestation shows the binary was built by this repository's release
+workflow from the tagged commit. The workflow's actions are pinned to commit
+SHAs, and Dependabot proposes updates to them weekly.
 
 ## The README art
 

@@ -11,6 +11,11 @@ the CLI commands and flags, the MCP tools, the JSON contract in `schema/v1/`
 
 ## [Unreleased]
 
+### Added
+
+- Release binaries come with build provenance attestations. Check one with
+  `gh attestation verify loker-linux-x64 --repo 0xrsydn/loker`.
+
 ## [0.0.1] - 2026-12-17
 
 The first release.
