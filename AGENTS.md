@@ -119,6 +119,10 @@ dev database with `cp eval/role/snapshot.db .loker-dev/loker.db`.
   fails CI when a file gains a comment line and when one is deleted without
   `--update`. Doc comments on `JsonSchema` and clap types are output (schema
   descriptions, `--help`) and are not counted. `/delete-comment` runs a pass.
+- **Exhaustive `Source` matches:** `impl Source` denies
+  `clippy::wildcard_enum_match_arm`; name every `Source` variant in each method
+  instead of using `_` or `matches!`, so adding a source forces every method to
+  decide (a `_` wildcard is how Y Combinator was treated as remote-only).
 - **Tests stay lean:** integration tests over real behaviour, a table-driven
   test for a pure rule, and a test to pin a fixed bug. No per-function test
   suites and no snapshot tests.

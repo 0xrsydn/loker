@@ -563,8 +563,9 @@ id, assigned once and never recomputed.
 ## Changing things
 
 **A new source**
-1. A module in `loker-sources` with `fetch` and `transform`, and an arm in each
-   `Source` method.
+1. A module in `loker-sources` with `fetch` and `transform`, and an explicit
+   arm for the new variant in each `Source` method (`impl Source` denies
+   `clippy::wildcard_enum_match_arm`, so the compiler lists every one).
 2. Use the shared normalizers; keep source quirks in the adapter.
 3. A route with one sample payload in the e2e stub.
 4. `loker verify <source>` passes against the live source.

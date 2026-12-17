@@ -73,6 +73,7 @@ pub enum Source {
     WorkableBoard(String),
 }
 
+#[deny(clippy::wildcard_enum_match_arm)]
 impl Source {
     pub fn parse(id: &str) -> Result<Self> {
         let bad = || {
@@ -131,7 +132,12 @@ impl Source {
             | Source::Recruitee(_)
             | Source::SmartRecruiters(_)
             | Source::WorkableBoard(_) => SourceKind::Employer,
-            _ => SourceKind::Aggregator,
+            Source::Himalayas
+            | Source::Jobicy
+            | Source::RemoteOk
+            | Source::WeWorkRemotely
+            | Source::Workable
+            | Source::Ycombinator => SourceKind::Aggregator,
         }
     }
 
@@ -154,7 +160,14 @@ impl Source {
                 .pointer("/locations/0/countryCode")
                 .and_then(Value::as_str)
                 .and_then(alpha2),
-            _ => None,
+            Source::Himalayas
+            | Source::Jobicy
+            | Source::RemoteOk
+            | Source::WeWorkRemotely
+            | Source::Workable
+            | Source::Ycombinator
+            | Source::Greenhouse(_)
+            | Source::Ashby(_) => None,
         }
     }
 
@@ -175,8 +188,37 @@ impl Source {
         }
     }
 
+    pub fn supports_country(&self) -> bool {
+        match self {
+            Source::Himalayas | Source::Workable => true,
+            Source::Jobicy
+            | Source::RemoteOk
+            | Source::WeWorkRemotely
+            | Source::Ycombinator
+            | Source::Greenhouse(_)
+            | Source::Ashby(_)
+            | Source::Lever(_)
+            | Source::Recruitee(_)
+            | Source::SmartRecruiters(_)
+            | Source::WorkableBoard(_) => false,
+        }
+    }
+
     pub fn dated_by_age(&self) -> bool {
-        matches!(self, Source::Ycombinator)
+        match self {
+            Source::Ycombinator => true,
+            Source::Himalayas
+            | Source::Jobicy
+            | Source::RemoteOk
+            | Source::WeWorkRemotely
+            | Source::Workable
+            | Source::Greenhouse(_)
+            | Source::Ashby(_)
+            | Source::Lever(_)
+            | Source::Recruitee(_)
+            | Source::SmartRecruiters(_)
+            | Source::WorkableBoard(_) => false,
+        }
     }
 
     /// The id of a raw item, for sources whose fetch is the complete list of
@@ -190,7 +232,12 @@ impl Source {
             | Source::Recruitee(_)
             | Source::SmartRecruiters(_) => Some(raw.get("id").and_then(as_string)),
             Source::WorkableBoard(_) => Some(raw.get("shortcode").and_then(as_string)),
-            _ => None,
+            Source::Himalayas
+            | Source::Jobicy
+            | Source::RemoteOk
+            | Source::WeWorkRemotely
+            | Source::Workable
+            | Source::Ycombinator => None,
         }
     }
 
@@ -257,9 +304,6 @@ impl Source {
             Source::WorkableBoard(b) => workable_board::transform(&id, b, raw),
         }
     }
-}
-
-impl Source {
     pub fn board(&self) -> Option<Board> {
         match self {
             Source::Ashby(slug) => Board::new(Ats::Ashby, slug),
@@ -268,7 +312,12 @@ impl Source {
             Source::Recruitee(slug) => Board::new(Ats::Recruitee, slug),
             Source::SmartRecruiters(slug) => Board::new(Ats::SmartRecruiters, slug),
             Source::WorkableBoard(slug) => Board::new(Ats::Workable, slug),
-            _ => None,
+            Source::Himalayas
+            | Source::Jobicy
+            | Source::RemoteOk
+            | Source::WeWorkRemotely
+            | Source::Workable
+            | Source::Ycombinator => None,
         }
     }
 }
@@ -311,7 +360,7 @@ pub async fn fetch_batch(
     store: Option<&Store>,
 ) -> Result<Fetched> {
     let source = Source::parse(&p.source)?;
-    if p.country.is_some() && !matches!(source, Source::Himalayas | Source::Workable) {
+    if p.country.is_some() && !source.supports_country() {
         return Err(Error::Invalid(format!(
             "`country` is not supported by {}",
             source.id()
