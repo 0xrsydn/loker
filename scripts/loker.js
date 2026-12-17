@@ -5,11 +5,19 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { spawn } = require("node:child_process");
 
-const packageName = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "package.json"), "utf8")).name;
 const installer = path.join(__dirname, "install.js");
-const { binaryLocations } = require(installer);
+const { binaryLocations, packageName } = require(installer);
 
-const findBinary = () => binaryLocations.find((candidate) => fs.existsSync(candidate));
+function runnable(candidate) {
+  try {
+    fs.accessSync(candidate, fs.constants.X_OK);
+    return fs.statSync(candidate).isFile();
+  } catch {
+    return false;
+  }
+}
+
+const findBinary = () => binaryLocations.find(runnable);
 
 let child = null;
 let stoppedBy = null;
@@ -28,6 +36,8 @@ for (const signal of ["SIGTERM", "SIGHUP"]) {
 process.on("SIGINT", () => {
   if (installing) {
     stoppedBy = "SIGINT";
+  }
+  if (child && (installing || !process.stdin.isTTY)) {
     child.kill("SIGINT");
   }
 });
@@ -66,10 +76,13 @@ function installThenRun() {
       exitLike(code, signal || stoppedBy);
       return;
     }
+    if (code !== 0) {
+      process.exit(code === null ? 1 : code);
+    }
     const binaryPath = findBinary();
     if (!binaryPath) {
       console.error(`${packageName}: no binary at ${binaryLocations.join(" or ")}`);
-      console.error(`${packageName}: check access to github.com and run again, or set LOKER_BINARY_URL to a local binary`);
+      console.error(`${packageName}: run it again, or set LOKER_BINARY_URL to a local binary or archive`);
       process.exit(1);
     }
     run(binaryPath);

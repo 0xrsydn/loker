@@ -67,7 +67,7 @@ Koper, a pink locker.
 Install the prebuilt binary (Linux and macOS, x86_64 and arm64):
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/0xrsydn/loker/main/install.sh | sh
+curl -fsSL https://github.com/0xrsydn/loker/releases/latest/download/install.sh | sh
 ```
 
 It asks nothing: it picks the binary for your machine, checks it against the

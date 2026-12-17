@@ -4,11 +4,6 @@ on:
   push:
     tags:
       - "v*"
-  workflow_dispatch:
-    inputs:
-      tag:
-        description: "Existing release tag to build and attach binaries to (for example v0.0.1)"
-        required: true
   pull_request:
     paths:
       - ".github/workflows/release.yml"
@@ -16,64 +11,59 @@ on:
       - "Cargo.lock"
       - "crates/*/Cargo.toml"
       - "package.json"
-      - "scripts/install.js"
-      - "scripts/loker.js"
       - "install.sh"
-      - "scripts/release-notes.sh"
+      - "scripts/**"
 
 permissions:
   contents: read
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
-  RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+  RELEASE_TAG: ${{ github.ref_name }}
 
 jobs:
   versions:
     name: Versions agree
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
-      - name: Cargo.toml and package.json carry the same version
+      - name: Cargo.toml and package.json carry the same version, and CHANGELOG.md has it
         run: |
-          cargo_version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)"
+          cargo_version="$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)"
           npm_version="$(node -p 'require("./package.json").version')"
           echo "Cargo.toml $cargo_version, package.json $npm_version"
           test -n "$cargo_version"
           test "$cargo_version" = "$npm_version"
-      - name: CHANGELOG.md has an entry for that version
-        run: sh scripts/release-notes.sh "$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)" > /dev/null
-      - name: The tag names that version
-        if: github.event_name != 'pull_request'
-        run: |
-          cargo_version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)"
-          test "$RELEASE_TAG" = "v$cargo_version"
+          sh scripts/release-notes.sh "$cargo_version" > /dev/null
+          if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
+            test "$RELEASE_TAG" = "v$cargo_version"
+          fi
 
   build:
-    name: Build ${{ matrix.asset }}
+    name: Build ${{ matrix.target }}
     needs: versions
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
         include:
           - os: ubuntu-latest
             target: x86_64-unknown-linux-musl
-            asset: linux-x64
           - os: ubuntu-24.04-arm
             target: aarch64-unknown-linux-musl
-            asset: linux-arm64
           - os: macos-15
             target: aarch64-apple-darwin
-            asset: darwin-arm64
           - os: macos-15
             target: x86_64-apple-darwin
-            asset: darwin-x64
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
 
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
         with:
@@ -83,77 +73,104 @@ jobs:
         if: endsWith(matrix.target, '-linux-musl')
         run: sudo apt-get update && sudo apt-get install --yes musl-tools
 
-      - name: Build the release binary
+      - name: Build
         shell: bash
         run: |
           target="${{ matrix.target }}"
           if [[ "$target" == *-linux-musl ]]; then
             export "CC_${target//-/_}=musl-gcc"
           fi
-          cargo build --release --locked --target "$target" -p loker
-          cp "target/$target/release/loker" "loker-${{ matrix.asset }}"
-          chmod 0755 "loker-${{ matrix.asset }}"
+          cargo build --profile dist --locked --target "$target" -p loker
+
+      - name: The Linux binary is static
+        if: endsWith(matrix.target, '-linux-musl')
+        run: file "target/${{ matrix.target }}/dist/loker" | tee /dev/stderr | grep -Eq 'statically linked|static-pie linked'
+
+      - name: The macOS binary targets macOS 11 and the right CPU
+        if: endsWith(matrix.target, '-apple-darwin')
+        run: |
+          binary="target/${{ matrix.target }}/dist/loker"
+          lipo -archs "$binary"
+          otool -l "$binary" | grep -A4 LC_BUILD_VERSION
+          otool -l "$binary" | grep -q 'minos 11.0'
+          lipo -archs "$binary" | grep -qx "${{ startsWith(matrix.target, 'aarch64') && 'arm64' || 'x86_64' }}"
 
       - name: The binary runs
         if: matrix.target != 'x86_64-apple-darwin'
-        run: ./loker-${{ matrix.asset }} --version
+        run: target/${{ matrix.target }}/dist/loker --version
+
+      - name: Package the archive
+        run: sh scripts/package-archive.sh "${{ matrix.target }}" archive
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: loker-${{ matrix.asset }}
-          path: loker-${{ matrix.asset }}
+          name: archive-${{ matrix.target }}
+          path: archive/loker-${{ matrix.target }}.tar.gz
           if-no-files-found: error
 
   installer:
-    name: install.sh on ${{ matrix.name }}
+    name: Install on ${{ matrix.name }}
     needs: build
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         include:
           - name: Ubuntu x64
             os: ubuntu-latest
-            asset: linux-x64
+            target: x86_64-unknown-linux-musl
           - name: Ubuntu arm64
             os: ubuntu-24.04-arm
-            asset: linux-arm64
+            target: aarch64-unknown-linux-musl
           - name: macOS arm64
             os: macos-15
-            asset: darwin-arm64
-          - name: Alpine, BusyBox wget
+            target: aarch64-apple-darwin
+          - name: Alpine x64, BusyBox wget and tar
             os: ubuntu-latest
-            asset: linux-x64
+            target: x86_64-unknown-linux-musl
             image: alpine:latest
+            fetch: wget -qO-
+            prepare: ":"
+          - name: Alpine arm64, BusyBox wget and tar
+            os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+            image: alpine:latest
+            fetch: wget -qO-
+            prepare: ":"
           - name: Amazon Linux 2, old glibc
             os: ubuntu-latest
-            asset: linux-x64
+            target: x86_64-unknown-linux-musl
             image: amazonlinux:2
+            fetch: curl -fsSL
+            prepare: 'if curl -fsSL "$LOKER_GITHUB_URL/install.sh" | sh; then exit 1; fi; yum install --assumeyes --quiet tar gzip'
     env:
       LOKER_GITHUB_URL: http://127.0.0.1:8731
-      RELEASE_DIR: served/0xrsydn/loker/releases/latest/download
+      FETCH: ${{ matrix.fetch }}
+      PREPARE: ${{ matrix.prepare }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          name: loker-${{ matrix.asset }}
-          path: ${{ env.RELEASE_DIR }}
+          name: archive-${{ matrix.target }}
+          path: archives
 
       - name: Serve a release like GitHub's from this machine
         run: |
-          cp install.sh served/install.sh
-          cd "$RELEASE_DIR"
-          if command -v sha256sum >/dev/null; then
-            sha256sum "loker-${{ matrix.asset }}" > SHA256SUMS
-          else
-            shasum -a 256 "loker-${{ matrix.asset }}" > SHA256SUMS
-          fi
-          cd "$GITHUB_WORKSPACE"
+          version="$(node -p 'require("./package.json").version')"
+          sh scripts/release-files.sh archives release
+          for tree in latest/download "download/v$version"; do
+            mkdir -p "served/0xrsydn/loker/releases/$tree"
+            cp release/* "served/0xrsydn/loker/releases/$tree/"
+          done
+          cp release/install.sh served/install.sh
           nohup python3 -m http.server 8731 --bind 127.0.0.1 --directory served >/dev/null 2>&1 &
-          sleep 2
+          for _ in 1 2 3 4 5 6 7 8 9 10; do
+            curl -fsS "$LOKER_GITHUB_URL/install.sh" > /dev/null && exit 0
+            sleep 1
+          done
+          exit 1
 
       - name: Install on the runner and run it
         if: matrix.image == ''
@@ -161,76 +178,90 @@ jobs:
           curl -fsSL "$LOKER_GITHUB_URL/install.sh" | HOME="$RUNNER_TEMP/home" sh
           "$RUNNER_TEMP/home/.local/bin/loker" --version
 
+      - name: Install from the npm package, on first run and in postinstall
+        if: matrix.image == ''
+        run: |
+          npm pack --silent --pack-destination "$RUNNER_TEMP"
+          tarball="$(ls "$RUNNER_TEMP"/loker-*.tgz)"
+          mkdir "$RUNNER_TEMP/npm-lazy" "$RUNNER_TEMP/npm-hook"
+          (cd "$RUNNER_TEMP/npm-lazy" && npm init -y > /dev/null && HOME="$RUNNER_TEMP/npm-home" npm install --silent --ignore-scripts "$tarball" && HOME="$RUNNER_TEMP/npm-home" ./node_modules/.bin/loker --version)
+          (cd "$RUNNER_TEMP/npm-hook" && npm init -y > /dev/null && HOME="$RUNNER_TEMP/npm-home" npm install --silent --foreground-scripts "$tarball" && ./node_modules/.bin/loker --version)
+
       - name: Install in the container and run it
         if: matrix.image != ''
         run: |
-          fetch='wget -qO-'
-          if [ "${{ matrix.image }}" = amazonlinux:2 ]; then fetch='curl -fsSL'; fi
-          docker run --rm --network host -e LOKER_GITHUB_URL "${{ matrix.image }}" \
-            sh -c "$fetch \$LOKER_GITHUB_URL/install.sh | sh && \$HOME/.local/bin/loker --version"
+          docker run --rm --network host -e LOKER_GITHUB_URL -e FETCH -e PREPARE "${{ matrix.image }}" \
+            sh -c 'eval "$PREPARE" && $FETCH "$LOKER_GITHUB_URL/install.sh" | sh && "$HOME/.local/bin/loker" --version'
 
       - name: A wrong checksum is refused
         if: matrix.image == ''
         run: |
-          echo "0000000000000000000000000000000000000000000000000000000000000000  loker-${{ matrix.asset }}" > "$RELEASE_DIR/SHA256SUMS"
+          for tree in served/0xrsydn/loker/releases/*/*; do
+            sed -i.bak 's/^[0-9a-f]\{64\}  loker/0000000000000000000000000000000000000000000000000000000000000000  loker/' "$tree/SHA256SUMS"
+          done
           if curl -fsSL "$LOKER_GITHUB_URL/install.sh" | HOME="$RUNNER_TEMP/refused" sh; then
-            echo "install.sh accepted a binary that does not match its checksum"
+            echo "install.sh accepted an archive that does not match its checksum"
             exit 1
           fi
           test ! -e "$RUNNER_TEMP/refused/.local/bin/loker"
+          mkdir "$RUNNER_TEMP/npm-refused"
+          cd "$RUNNER_TEMP/npm-refused"
+          npm init -y > /dev/null
+          HOME="$RUNNER_TEMP/npm-refused-home" npm install --silent --ignore-scripts "$(ls "$RUNNER_TEMP"/loker-*.tgz)"
+          if HOME="$RUNNER_TEMP/npm-refused-home" ./node_modules/.bin/loker --version; then
+            echo "the npm package accepted an archive that does not match its checksum"
+            exit 1
+          fi
 
   publish:
-    name: Attach binaries to the release
+    name: Publish the release
     needs: [build, installer]
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write
       id-token: write
       attestations: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
-          sparse-checkout: |
-            install.sh
-            CHANGELOG.md
-            scripts/release-notes.sh
-          sparse-checkout-cone-mode: false
-          path: src
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          pattern: loker-*
+          pattern: archive-*
+          path: archives
           merge-multiple: true
 
-      - name: Write checksums
-        run: sha256sum loker-linux-x64 loker-linux-arm64 loker-darwin-arm64 loker-darwin-x64 > SHA256SUMS
-
-      - name: Take the release notes from CHANGELOG.md
-        run: sh src/scripts/release-notes.sh "$RELEASE_TAG" src/CHANGELOG.md > RELEASE_NOTES.md
+      - name: Checksums, release notes and the unpacked binaries
+        run: |
+          sh scripts/release-files.sh archives release
+          sh scripts/release-notes.sh "$RELEASE_TAG" > RELEASE_NOTES.md
+          for archive in release/loker-*.tar.gz; do
+            name="$(basename "$archive" .tar.gz)"
+            mkdir -p "unpacked/$name"
+            tar -xzf "$archive" -C "unpacked/$name" --strip-components 1 "$name/loker"
+          done
+          cat release/SHA256SUMS
 
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8
         with:
           subject-path: |
-            loker-linux-x64
-            loker-linux-arm64
-            loker-darwin-arm64
-            loker-darwin-x64
+            release/loker-*.tar.gz
+            release/SHA256SUMS
+            release/install.sh
+            unpacked/*/loker
 
       - uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5
         with:
           tag_name: ${{ env.RELEASE_TAG }}
           body_path: RELEASE_NOTES.md
           draft: true
+          prerelease: ${{ contains(env.RELEASE_TAG, '-') }}
           fail_on_unmatched_files: true
           files: |
-            loker-linux-x64
-            loker-linux-arm64
-            loker-darwin-arm64
-            loker-darwin-x64
-            SHA256SUMS
-            src/install.sh
+            release/loker-*.tar.gz
+            release/SHA256SUMS
+            release/install.sh
 
       - name: Publish the release once every file is on it
         env:

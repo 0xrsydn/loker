@@ -11,6 +11,40 @@ the CLI commands and flags, the MCP tools, the JSON contract in `schema/v1/`
 
 ## [Unreleased]
 
+### Added
+
+- Release archives carry the licenses: each `loker-<target>.tar.gz` holds the
+  binary, `LICENSE-MIT`, `LICENSE-APACHE`, `NOTICE` and the README. Binaries
+  are stripped and smaller.
+- Release archives, `SHA256SUMS`, `install.sh` and the binaries inside the
+  archives come with build provenance attestations. Check one with
+  `gh attestation verify loker-x86_64-unknown-linux-musl.tar.gz --repo 0xrsydn/loker`.
+- `install.sh` and the npm package refuse an archive whose checksum does not
+  match, name a missing `tar` before downloading, and the npm package retries
+  a failed download and runs the binary once before keeping it.
+- A tag with a hyphen, such as `v0.1.0-rc.1`, is published as a pre-release
+  and is never "latest".
+
+### Changed
+
+- **Breaking:** release downloads are archives named by Rust target
+  (`loker-x86_64-unknown-linux-musl.tar.gz`, `loker-aarch64-unknown-linux-musl.tar.gz`,
+  `loker-aarch64-apple-darwin.tar.gz`, `loker-x86_64-apple-darwin.tar.gz`)
+  instead of bare `loker-linux-x64` style binaries. Anything that downloads
+  a release file directly has to change its URL. `install.sh --target` still
+  accepts the old names.
+- Install with `curl -fsSL https://github.com/0xrsydn/loker/releases/latest/download/install.sh | sh`.
+  The script on `main` is no longer the one to run, so it can change without
+  breaking installs of the latest release.
+- The npm package needs Node 18 or newer.
+
+### Fixed
+
+- `install.sh --target '*'` no longer matches every target, and `--version latest`
+  works.
+- The npm launcher exits with the installer's own code when the install
+  fails, and no longer throws when interrupted while it starts.
+
 ## [0.0.2] - 2026-12-18
 
 ### Added

@@ -2,12 +2,14 @@
 "use strict";
 
 const crypto = require("node:crypto");
+const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
 const http = require("node:http");
 const https = require("node:https");
 const os = require("node:os");
 const path = require("node:path");
 const { pipeline } = require("node:stream");
+const zlib = require("node:zlib");
 const { URL, fileURLToPath } = require("node:url");
 
 const packageRoot = path.resolve(__dirname, "..");
@@ -15,15 +17,19 @@ const packageManifest = JSON.parse(fs.readFileSync(path.join(packageRoot, "packa
 const packageName = packageManifest.name;
 const nativeBinary = "loker";
 const githubRepository = "0xrsydn/loker";
+const githubBase = (process.env.LOKER_GITHUB_URL || "https://github.com").replace(/\/+$/, "");
 const maxRedirects = 5;
+const attempts = 3;
 const requestTimeoutMs = 60_000;
-const unwritable = ["EACCES", "EPERM", "EROFS"];
+const maxTextBytes = 64 * 1024;
+const maxUnpackedBytes = 256 * 1024 * 1024;
+const unusable = ["EACCES", "EPERM", "EROFS", "ENOEXEC"];
 
-const targets = {
-  "linux/x64": "linux-x64",
-  "linux/arm64": "linux-arm64",
-  "darwin/arm64": "darwin-arm64",
-  "darwin/x64": "darwin-x64",
+const triples = {
+  "linux/x64": "x86_64-unknown-linux-musl",
+  "linux/arm64": "aarch64-unknown-linux-musl",
+  "darwin/arm64": "aarch64-apple-darwin",
+  "darwin/x64": "x86_64-apple-darwin",
 };
 
 function absoluteCacheRoot() {
@@ -50,42 +56,47 @@ function everyBinaryLocation() {
 
 const binaryLocations = everyBinaryLocation();
 
-function currentAsset() {
-  const key = `${process.platform}/${process.arch}`;
-  const label = targets[key];
-  if (!label) {
-    throw new Error(`unsupported platform ${key}; supported: ${Object.values(targets).join(", ")}. Build from source with cargo instead`);
+function runningUnderRosetta() {
+  try {
+    const out = execFileSync("/usr/sbin/sysctl", ["-n", "sysctl.proc_translated"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    return out.trim() === "1";
+  } catch {
+    return false;
   }
-  return `${nativeBinary}-${label}`;
+}
+
+function currentTriple() {
+  let arch = process.arch;
+  if (process.platform === "darwin" && arch === "x64" && runningUnderRosetta()) {
+    arch = "arm64";
+  }
+  const key = `${process.platform}/${arch}`;
+  const triple = triples[key];
+  if (!triple) {
+    throw new Error(`unsupported platform ${key}; supported: ${Object.keys(triples).join(", ")}. Build from source with cargo instead`);
+  }
+  return triple;
 }
 
 function releaseAssetUrl(assetName) {
-  return `https://github.com/${githubRepository}/releases/download/v${packageManifest.version}/${assetName}`;
+  return `${githubBase}/${githubRepository}/releases/download/v${packageManifest.version}/${assetName}`;
 }
 
-function firstWritableLocation() {
-  for (const candidate of binaryLocations) {
-    const directory = path.dirname(candidate);
-    try {
-      fs.mkdirSync(directory, { recursive: true });
-      fs.accessSync(directory, fs.constants.W_OK);
-      return candidate;
-    } catch (error) {
-      if (!unwritable.includes(error.code)) {
-        throw error;
-      }
-    }
+let partialFiles = [];
+
+function removePartialFiles() {
+  for (const file of partialFiles) {
+    fs.rmSync(file, { force: true });
   }
-  throw new Error(`no writable location for the binary: ${binaryLocations.join(", ")}`);
+  partialFiles = [];
 }
 
-let partialDownload = null;
+function pause(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
-function removePartialDownload() {
-  if (partialDownload && fs.existsSync(partialDownload)) {
-    fs.unlinkSync(partialDownload);
-  }
-  partialDownload = null;
+function retryable(error) {
+  return error.transient === true || ["ECONNRESET", "ETIMEDOUT", "ECONNREFUSED", "EAI_AGAIN", "ENOTFOUND"].includes(error.code);
 }
 
 function request(url, onResponse, redirects = 0) {
@@ -108,43 +119,75 @@ function request(url, onResponse, redirects = 0) {
       const status = response.statusCode || 0;
       if (status >= 300 && status < 400 && response.headers.location) {
         response.resume();
-        request(new URL(response.headers.location, parsedUrl).toString(), onResponse, redirects + 1).then(resolve, reject);
+        const next = new URL(response.headers.location, parsedUrl);
+        if (parsedUrl.protocol === "https:" && next.protocol !== "https:") {
+          reject(new Error(`refusing a redirect from https to ${next.protocol} while downloading ${url}`));
+          return;
+        }
+        request(next.toString(), onResponse, redirects + 1).then(resolve, reject);
         return;
       }
       if (status !== 200) {
         response.resume();
-        reject(new Error(`download failed with HTTP ${status} for ${url}`));
+        const error = new Error(`download failed with HTTP ${status} for ${url}`);
+        error.transient = status === 429 || status >= 500;
+        reject(error);
         return;
       }
       onResponse(response).then(resolve, reject);
     });
     req.setTimeout(requestTimeoutMs, () => {
-      req.destroy(new Error(`timed out after ${requestTimeoutMs / 1000}s downloading ${url}`));
+      req.destroy(Object.assign(new Error(`timed out after ${requestTimeoutMs / 1000}s downloading ${url}`), { transient: true }));
     });
     req.once("error", reject);
   });
 }
 
+async function withRetries(task) {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await task();
+    } catch (error) {
+      if (attempt >= attempts || !retryable(error)) {
+        throw error;
+      }
+      await pause(500 * 2 ** (attempt - 1));
+    }
+  }
+}
+
 function download(url, destination) {
-  return request(
-    url,
-    (response) =>
-      new Promise((resolve, reject) => {
-        pipeline(response, fs.createWriteStream(destination, { mode: 0o755 }), (error) => (error ? reject(error) : resolve()));
-      }),
+  return withRetries(() =>
+    request(
+      url,
+      (response) =>
+        new Promise((resolve, reject) => {
+          pipeline(response, fs.createWriteStream(destination, { mode: 0o600 }), (error) => (error ? reject(error) : resolve()));
+        }),
+    ),
   );
 }
 
 function downloadText(url) {
-  return request(
-    url,
-    (response) =>
-      new Promise((resolve, reject) => {
-        const chunks = [];
-        response.on("data", (chunk) => chunks.push(chunk));
-        response.once("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
-        response.once("error", reject);
-      }),
+  return withRetries(() =>
+    request(
+      url,
+      (response) =>
+        new Promise((resolve, reject) => {
+          const chunks = [];
+          let size = 0;
+          response.on("data", (chunk) => {
+            size += chunk.length;
+            if (size > maxTextBytes) {
+              response.destroy(new Error(`${url} is larger than ${maxTextBytes} bytes`));
+              return;
+            }
+            chunks.push(chunk);
+          });
+          response.once("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
+          response.once("error", reject);
+        }),
+    ),
   );
 }
 
@@ -166,18 +209,96 @@ function verifyChecksum(filePath, expected, label) {
   }
 }
 
-async function installVerified(binaryPath, label, expectedSha256, writeTo) {
-  partialDownload = `${binaryPath}.${process.pid}.tmp`;
-  try {
-    await writeTo(partialDownload);
-    if (expectedSha256) {
-      verifyChecksum(partialDownload, expectedSha256, label);
+function isGzip(buffer) {
+  return buffer.length > 2 && buffer[0] === 0x1f && buffer[1] === 0x8b;
+}
+
+function tarString(block, start, length) {
+  const field = block.subarray(start, start + length);
+  const end = field.indexOf(0);
+  return field.subarray(0, end === -1 ? field.length : end).toString("utf8");
+}
+
+function binaryFromTar(tar, matches, description) {
+  let offset = 0;
+  while (offset + 512 <= tar.length) {
+    const header = tar.subarray(offset, offset + 512);
+    if (header.every((byte) => byte === 0)) {
+      break;
     }
-    fs.chmodSync(partialDownload, 0o755);
-    fs.renameSync(partialDownload, binaryPath);
-  } finally {
-    removePartialDownload();
+    const prefix = tarString(header, 345, 155);
+    const name = (prefix ? `${prefix}/` : "") + tarString(header, 0, 100);
+    const size = parseInt(tarString(header, 124, 12).trim() || "0", 8);
+    const type = String.fromCharCode(header[156] || 48);
+    const body = offset + 512;
+    if (!Number.isFinite(size) || size < 0 || body + size > tar.length) {
+      throw new Error("the archive is truncated or malformed");
+    }
+    if (type === "0" && matches(name)) {
+      return tar.subarray(body, body + size);
+    }
+    offset = body + Math.ceil(size / 512) * 512;
   }
+  throw new Error(`the archive has no ${description}`);
+}
+
+function extractBinary(downloaded, stem) {
+  const raw = fs.readFileSync(downloaded);
+  if (!isGzip(raw)) {
+    return raw;
+  }
+  const tar = zlib.gunzipSync(raw, { maxOutputLength: maxUnpackedBytes });
+  if (stem) {
+    return binaryFromTar(tar, (name) => name.replace(/^\.\//, "") === `${stem}/${nativeBinary}`, `${stem}/${nativeBinary}`);
+  }
+  return binaryFromTar(tar, (name) => path.posix.basename(name) === nativeBinary, nativeBinary);
+}
+
+function smokeTest(file) {
+  try {
+    execFileSync(file, ["--version"], { stdio: "ignore", timeout: 15_000 });
+  } catch (error) {
+    const reason = unusable.includes(error.code) ? " (is that directory mounted noexec?)" : "";
+    const failure = new Error(`the installed binary does not run${reason}: ${error.message.split("\n")[0]}`);
+    failure.code = unusable.includes(error.code) ? error.code : undefined;
+    throw failure;
+  }
+}
+
+async function installAt(binaryPath, label, expectedSha256, stem, fetchTo) {
+  fs.mkdirSync(path.dirname(binaryPath), { recursive: true });
+  fs.accessSync(path.dirname(binaryPath), fs.constants.W_OK);
+  const downloaded = `${binaryPath}.${process.pid}.download`;
+  const staged = `${binaryPath}.${process.pid}.tmp`;
+  partialFiles = [downloaded, staged];
+  try {
+    await fetchTo(downloaded);
+    if (expectedSha256) {
+      verifyChecksum(downloaded, expectedSha256, label);
+    }
+    fs.writeFileSync(staged, extractBinary(downloaded, stem), { mode: 0o755 });
+    fs.chmodSync(staged, 0o755);
+    smokeTest(staged);
+    fs.renameSync(staged, binaryPath);
+  } finally {
+    removePartialFiles();
+  }
+}
+
+async function installAnywhere(label, expectedSha256, stem, fetchTo) {
+  let lastError = null;
+  for (const candidate of binaryLocations) {
+    try {
+      await installAt(candidate, label, expectedSha256, stem, fetchTo);
+      return candidate;
+    } catch (error) {
+      if (!unusable.includes(error.code)) {
+        throw error;
+      }
+      lastError = error;
+    }
+  }
+  throw new Error(`no usable location for the binary (${binaryLocations.join(", ")}): ${lastError.message}`);
 }
 
 function localPathFromOverride(value) {
@@ -201,9 +322,9 @@ async function main() {
     console.log(`${packageName}: source checkout; not downloading a binary (set LOKER_BINARY_URL to install one)`);
     return;
   }
-
-  const asset = currentAsset();
-  const binaryPath = firstWritableLocation();
+  if (overrideSha256 && !/^[0-9a-f]{64}$/i.test(overrideSha256)) {
+    throw new Error("LOKER_BINARY_SHA256 must be 64 hexadecimal characters");
+  }
 
   if (override) {
     const localPath = localPathFromOverride(override);
@@ -211,30 +332,37 @@ async function main() {
       if (!fs.statSync(localPath).isFile()) {
         throw new Error(`local binary is not a file: ${localPath}`);
       }
-      await installVerified(binaryPath, localPath, overrideSha256, async (to) => fs.copyFileSync(localPath, to));
-      console.log(`${packageName}: installed the local binary ${localPath}`);
+      const installedAt = await installAnywhere(localPath, overrideSha256, "", async (to) => fs.copyFileSync(localPath, to));
+      console.log(`${packageName}: installed the local binary ${localPath} at ${installedAt}`);
       return;
     }
-    console.log(`${packageName}: downloading the binary from LOKER_BINARY_URL (${override})`);
-    await installVerified(binaryPath, override, overrideSha256, (to) => download(override, to));
-  } else {
-    const source = releaseAssetUrl(asset);
-    console.log(`${packageName}: downloading ${asset} from ${source}`);
-    await installVerified(binaryPath, source, await releaseChecksum(asset), (to) => download(source, to));
+    console.log(`${packageName}: downloading from LOKER_BINARY_URL (${override})`);
+    const installedAt = await installAnywhere(override, overrideSha256, "", (to) => download(override, to));
+    console.log(`${packageName}: installed the binary at ${installedAt}`);
+    return;
   }
-  console.log(`${packageName}: installed the binary at ${binaryPath}`);
+
+  const triple = currentTriple();
+  const stem = `${nativeBinary}-${triple}`;
+  const asset = `${stem}.tar.gz`;
+  const source = releaseAssetUrl(asset);
+  console.log(`${packageName}: downloading ${asset} from ${source}`);
+  const expected = await releaseChecksum(asset);
+  const installedAt = await installAnywhere(source, expected, stem, (to) => download(source, to));
+  console.log(`${packageName}: installed the binary at ${installedAt}`);
 }
 
-module.exports = { binaryLocations };
+module.exports = { binaryLocations, packageName };
 
 if (require.main === module) {
   for (const [signal, number] of [["SIGTERM", 15], ["SIGHUP", 1], ["SIGINT", 2]]) {
     process.on(signal, () => {
-      removePartialDownload();
+      removePartialFiles();
       process.exit(128 + number);
     });
   }
   main().catch((error) => {
+    removePartialFiles();
     console.error(`${packageName}: ${error.message}`);
     process.exit(1);
   });

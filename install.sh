@@ -3,7 +3,7 @@ set -eu
 
 REPO="0xrsydn/loker"
 BIN_NAME="loker"
-TARGETS="linux-x64 linux-arm64 darwin-arm64 darwin-x64"
+TARGETS="x86_64-unknown-linux-musl aarch64-unknown-linux-musl aarch64-apple-darwin x86_64-apple-darwin"
 SOURCE_INSTALL="cargo install --locked --git https://github.com/$REPO $BIN_NAME"
 
 say() {
@@ -19,28 +19,29 @@ usage() {
     cat <<'USAGE'
 Install the loker CLI from GitHub Releases.
 
-Downloads the prebuilt binary for this machine, verifies it against the
-release's SHA256SUMS, and installs it without sudo.
+Downloads the release archive for this machine, verifies it against the
+release's SHA256SUMS, and installs the binary without sudo.
 
-  curl -fsSL https://raw.githubusercontent.com/0xrsydn/loker/main/install.sh | sh
-  curl -fsSL https://raw.githubusercontent.com/0xrsydn/loker/main/install.sh | sh -s -- --version v0.0.1
+  curl -fsSL https://github.com/0xrsydn/loker/releases/latest/download/install.sh | sh
+  curl -fsSL https://github.com/0xrsydn/loker/releases/latest/download/install.sh | sh -s -- --version v0.1.0
 
-Usage: install.sh [--version <tag>] [--dir <path>] [--target <os-arch>]
+Usage: install.sh [--version <tag>] [--dir <path>] [--target <triple>]
 
 The script asks nothing. It works out the machine by itself, and a flag or
 an environment variable overrides each choice.
 
 Options:
-  --version <tag>     Release tag to install, for example v0.0.1 (default: the latest release)
+  --version <tag>     Release tag to install, for example v0.1.0 (default: the latest release)
   --dir <path>        Install directory (default: $XDG_BIN_HOME, or $HOME/.local/bin)
-  --target <os-arch>  Binary to install instead of the one detected:
-                      linux-x64, linux-arm64, darwin-arm64 or darwin-x64
+  --target <triple>   Archive to install instead of the one detected:
+                      x86_64-unknown-linux-musl, aarch64-unknown-linux-musl,
+                      aarch64-apple-darwin or x86_64-apple-darwin
   -h, --help          Show this help
 
 Environment (flags win):
   LOKER_VERSION      release tag to install
   LOKER_INSTALL_DIR  install directory
-  LOKER_TARGET       binary to install
+  LOKER_TARGET       archive to install
   LOKER_GITHUB_URL   GitHub base URL, for a mirror (default: https://github.com)
 
 The Linux binaries are static, so they run on any distribution, Alpine and
@@ -59,8 +60,11 @@ fetch() {
             https://*) curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location --retry 3 --output "$2" "$1" ;;
             *) curl --fail --silent --show-error --location --retry 3 --output "$2" "$1" ;;
         esac
+    elif wget -O "$2" "$1" 2>"$2.log"; then
+        rm -f "$2.log"
     else
-        wget -q -O "$2" "$1"
+        tail -n 3 "$2.log" >&2
+        return 1
     fi
 }
 
@@ -77,10 +81,14 @@ sha256_of() {
 require_tools() {
     missing=""
     has curl || has wget || missing="$missing
-  curl or wget, to download the binary"
+  curl or wget, to download the release"
     has sha256sum || has shasum || has openssl || missing="$missing
   sha256sum, shasum or openssl, to verify it"
-    for tool in uname mktemp awk cut sed; do
+    has tar || missing="$missing
+  tar, to unpack it"
+    has gzip || missing="$missing
+  gzip, to unpack it"
+    for tool in uname mktemp awk cut sed tr; do
         has "$tool" || missing="$missing
   $tool"
     done
@@ -90,12 +98,13 @@ Install them with your package manager and run it again."
 
 unsupported() {
     err "$1
-Prebuilt binaries: $TARGETS (choose one with --target).
+Prebuilt archives: $TARGETS (choose one with --target).
 Anywhere else, build from source: $SOURCE_INSTALL"
 }
 
 running_under_rosetta() {
-    [ "$(sysctl -n sysctl.proc_translated 2>/dev/null || echo 0)" = 1 ]
+    translated="$(sysctl -n sysctl.proc_translated 2>/dev/null || /usr/sbin/sysctl -n sysctl.proc_translated 2>/dev/null || echo 0)"
+    [ "$translated" = 1 ]
 }
 
 detect_target() {
@@ -103,30 +112,33 @@ detect_target() {
     arch="$(uname -m)"
 
     case "$os" in
-        Linux) os=linux ;;
-        Darwin) os=darwin ;;
-        MINGW* | MSYS* | CYGWIN*) unsupported "there is no Windows binary yet. Run this inside WSL instead." ;;
-        *) unsupported "no prebuilt binary for $os." ;;
+        Linux) os=unknown-linux-musl ;;
+        Darwin) os=apple-darwin ;;
+        MINGW* | MSYS* | CYGWIN*) unsupported "there is no Windows build yet. Run this inside WSL instead." ;;
+        *) unsupported "no prebuilt archive for $os." ;;
     esac
 
     case "$arch" in
-        x86_64 | amd64) arch=x64 ;;
-        aarch64 | arm64) arch=arm64 ;;
-        *) unsupported "no prebuilt binary for $arch CPUs." ;;
+        x86_64 | amd64) arch=x86_64 ;;
+        aarch64 | arm64) arch=aarch64 ;;
+        *) unsupported "no prebuilt archive for $arch CPUs." ;;
     esac
 
-    if [ "$os" = darwin ] && [ "$arch" = x64 ] && running_under_rosetta; then
-        arch=arm64
+    if [ "$os" = apple-darwin ] && [ "$arch" = x86_64 ] && running_under_rosetta; then
+        arch=aarch64
     fi
 
-    echo "$os-$arch"
+    echo "$arch-$os"
 }
 
-known_target() {
-    case " $TARGETS " in
-        *" $1 "*) return 0 ;;
+normalize_target() {
+    case "$1" in
+        x86_64-unknown-linux-musl | linux-x64) echo x86_64-unknown-linux-musl ;;
+        aarch64-unknown-linux-musl | linux-arm64) echo aarch64-unknown-linux-musl ;;
+        aarch64-apple-darwin | darwin-arm64) echo aarch64-apple-darwin ;;
+        x86_64-apple-darwin | darwin-x64) echo x86_64-apple-darwin ;;
+        *) unsupported "unknown target: $1." ;;
     esac
-    return 1
 }
 
 print_path_hint() {
@@ -156,6 +168,18 @@ main() {
 
     while [ "${1+given}" = given ]; do
         case "$1" in
+            --version=*)
+                version="${1#--version=}"
+                shift
+                ;;
+            --dir=*)
+                install_dir="${1#--dir=}"
+                shift
+                ;;
+            --target=*)
+                target="${1#--target=}"
+                shift
+                ;;
             --version)
                 [ "${2+given}" = given ] || err "--version needs a value"
                 version="$2"
@@ -184,17 +208,21 @@ main() {
         "$unexpanded_home") install_dir="$HOME" ;;
         "$unexpanded_home"/*) install_dir="$HOME$(printf '%s' "$install_dir" | cut -c 2-)" ;;
     esac
+    install_dir="$(printf '%s' "$install_dir" | sed 's:\(.\)/*$:\1:')"
     github_url="$(printf '%s' "$github_url" | sed 's:/*$::')"
+    [ "$version" != latest ] || version=""
 
     require_tools
     if [ -z "$target" ]; then
         target="$(detect_target)"
     fi
-    known_target "$target" || unsupported "unknown target: $target."
-    asset="$BIN_NAME-$target"
+    target="$(normalize_target "$target")"
+    stem="$BIN_NAME-$target"
+    asset="$stem.tar.gz"
 
+    staged=""
     tmp_dir="$(mktemp -d 2>/dev/null || mktemp -d -t loker-install)"
-    trap 'rm -rf "$tmp_dir"' EXIT
+    trap 'rm -rf "$tmp_dir"; [ -z "$staged" ] || rm -f "$staged"' EXIT
     trap 'exit 130' INT
     trap 'exit 143' TERM
 
@@ -212,31 +240,36 @@ main() {
 
     say "downloading $asset from $shown"
     fetch "$download_base/$asset" "$tmp_dir/$asset" ||
-        err "download failed: $download_base/$asset (does that release have binaries?)"
+        err "download failed: $download_base/$asset (does that release have archives?)"
     fetch "$download_base/SHA256SUMS" "$tmp_dir/SHA256SUMS" ||
         err "download failed: $download_base/SHA256SUMS"
 
-    expected="$(awk -v name="$asset" '$2 == name || $2 == "*" name { print $1; exit }' "$tmp_dir/SHA256SUMS")"
+    expected="$(awk -v name="$asset" '$2 == name || $2 == "*" name { print $1; exit }' "$tmp_dir/SHA256SUMS" | tr 'A-F' 'a-f')"
     [ -n "$expected" ] || err "SHA256SUMS has no entry for $asset"
-    actual="$(sha256_of "$tmp_dir/$asset")"
+    case "$expected" in
+        *[!0-9a-f]*) err "SHA256SUMS has a malformed entry for $asset" ;;
+    esac
+    [ "${#expected}" = 64 ] || err "SHA256SUMS has a malformed entry for $asset"
+    actual="$(sha256_of "$tmp_dir/$asset" | tr 'A-F' 'a-f')"
     [ "$actual" = "$expected" ] ||
         err "checksum mismatch for $asset: expected $expected, got $actual"
 
+    mkdir "$tmp_dir/unpacked"
+    tar -xzf "$tmp_dir/$asset" -C "$tmp_dir/unpacked" ||
+        err "could not unpack $asset (tar and gzip must both work)"
+    [ -f "$tmp_dir/unpacked/$stem/$BIN_NAME" ] || err "$asset has no $stem/$BIN_NAME"
+
     mkdir -p "$install_dir" || err "cannot create $install_dir"
     staged="$install_dir/.$BIN_NAME.tmp.$$"
-    if ! { cp "$tmp_dir/$asset" "$staged" && chmod 0755 "$staged"; }; then
-        rm -f "$staged"
+    if ! { cp "$tmp_dir/unpacked/$stem/$BIN_NAME" "$staged" && chmod 0755 "$staged"; }; then
         err "cannot write to $install_dir (choose another directory with --dir)"
     fi
     if ! installed_version="$("$staged" --version 2>/dev/null)"; then
-        rm -f "$staged"
         err "$asset does not run on this machine. If it is the wrong one, choose with --target ($TARGETS).
 If $install_dir is mounted noexec, choose another directory with --dir."
     fi
-    if ! mv -f "$staged" "$install_dir/$BIN_NAME"; then
-        rm -f "$staged"
-        err "cannot write $install_dir/$BIN_NAME"
-    fi
+    mv -f "$staged" "$install_dir/$BIN_NAME" || err "cannot write $install_dir/$BIN_NAME"
+    staged=""
 
     say "installed $installed_version at $install_dir/$BIN_NAME"
 

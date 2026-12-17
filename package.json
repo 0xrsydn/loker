@@ -18,7 +18,7 @@
     "cli"
   ],
   "engines": {
-    "node": ">=16"
+    "node": ">=18"
   },
   "bin": {
     "loker": "scripts/loker.js"

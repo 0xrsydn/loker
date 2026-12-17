@@ -16,4 +16,4 @@ notes="$(awk -v heading="## [$version]" '
     echo "release-notes: no entry for $version in $changelog" >&2
     exit 1
 }
-printf '%s\n' "$notes" | sed -e :a -e '/^[[:space:]]*$/{$d;N;ba' -e '}' | sed '/./,$!d'
+printf '%s\n' "$notes" | awk 'NF { for (; pending > 0; pending--) print ""; print; started = 1; next } started { pending++ }'

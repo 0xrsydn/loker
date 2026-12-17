@@ -96,29 +96,42 @@ tries it without touching R2.
 ## Installers
 
 Three ways to install without a toolchain, all serving the same four release
-binaries (`loker-linux-x64`, `loker-linux-arm64`, `loker-darwin-arm64`,
-`loker-darwin-x64`; the Linux ones are static musl builds):
+archives, one per Rust target: `loker-x86_64-unknown-linux-musl.tar.gz`,
+`loker-aarch64-unknown-linux-musl.tar.gz`, `loker-aarch64-apple-darwin.tar.gz`
+and `loker-x86_64-apple-darwin.tar.gz`. The Linux ones are static musl
+builds. Each archive unpacks to one directory, `loker-<target>/`, holding
+`loker`, `LICENSE-MIT`, `LICENSE-APACHE`, `NOTICE` and `README.md`. Names carry
+no version, so `releases/latest/download/<name>` always works; the tag carries
+the version. `scripts/package-archive.sh` builds one, from the `dist` Cargo
+profile (stripped, thin LTO), which only the release workflow uses.
 
-- `install.sh` downloads the binary for the machine from a GitHub release,
-  checks it against the release's `SHA256SUMS`, runs it once, and moves it
-  into `~/.local/bin`. It never prompts, because a script read from a pipe
-  has no terminal to ask on: it detects the machine, and `--version`, `--dir`
-  and `--target` (or their environment variables) override each choice.
-  `sh install.sh --help` lists them. The binary is run from the install
-  directory, not from the temporary one, so a `/tmp` mounted `noexec` does
-  not fail the install. `LOKER_GITHUB_URL` points it at a mirror, or at a
-  local server to try it, which is how the release workflow's `installer`
-  job runs it on Ubuntu (x64 and arm64), macOS, Alpine and Amazon Linux 2
-  before anything is published.
+- `install.sh` downloads the archive for the machine from a GitHub release,
+  checks it against the release's `SHA256SUMS`, unpacks it, runs the binary
+  once, and moves it into `~/.local/bin`. It needs `tar` and `gzip`, and
+  names any missing tool before it downloads anything. It never prompts,
+  because a script read from a pipe has no terminal to ask on: it detects the
+  machine, and `--version`, `--dir` and `--target` (or their environment
+  variables) override each choice. `sh install.sh --help` lists them. The
+  binary is run from the install directory, not from the temporary one, so a
+  `/tmp` mounted `noexec` does not fail the install. Fetch it from the
+  release (`releases/latest/download/install.sh`), not from `main`, so it
+  always matches the archives it installs. `LOKER_GITHUB_URL` points it at a
+  mirror, or at a local server to try it, which is how the release workflow's
+  `installer` job runs it on Ubuntu (x64 and arm64), macOS, Alpine (x64 and
+  arm64) and Amazon Linux 2 before anything is published.
 - The npm package (`package.json`, `scripts/`) holds no binary. Its
-  `postinstall` (`scripts/install.js`) downloads the one for the package's
-  own version and checks it the same way. Package managers that skip install
-  scripts are covered by the launcher (`scripts/loker.js`), which installs on
-  first run and logs to stderr, because stdout belongs to `loker mcp`. A
-  package directory that cannot be written (a root-owned global install)
+  `postinstall` (`scripts/install.js`) downloads the archive for the
+  package's own version, checks it the same way, and reads the binary out of
+  it with Node's built-in `zlib` and a small tar reader, so the package has
+  no dependencies. Package managers that skip install scripts are covered by
+  the launcher (`scripts/loker.js`), which installs on first run and logs to
+  stderr, because stdout belongs to `loker mcp`. A package directory that
+  cannot be written or run (a root-owned global install, a `noexec` mount)
   falls back to a per-user cache directory. `LOKER_BINARY_URL` installs a
-  local file or another URL instead, with `LOKER_BINARY_SHA256` to check it;
-  in a clone, `npm install` downloads nothing unless that is set.
+  local file or another URL, an archive or a bare binary, with
+  `LOKER_BINARY_SHA256` to check it. In a clone, `npm install` downloads
+  nothing unless that is set. The `installer` job packs the package and
+  installs it both ways, and checks that a wrong checksum is refused.
 - `cargo install` and the Nix flake build from source.
 
 ## Releasing
@@ -129,10 +142,12 @@ binaries (`loker-linux-x64`, `loker-linux-arm64`, `loker-darwin-arm64`,
 2. Set the same version in `Cargo.toml` (`[workspace.package]`) and in
    `package.json`, and commit. The release workflow fails when the two
    differ, when the tag names another version, or when `CHANGELOG.md` has no
-   entry for it.
-3. Tag that commit and push the tag: `git tag v0.1.0 && git push origin v0.1.0`.
-   `.github/workflows/release.yml` builds the four binaries, writes
-   `SHA256SUMS`, and creates the GitHub release with them and `install.sh`.
+   entry for it. A tag with a hyphen, such as `v0.1.0-rc.1`, is published as a
+   pre-release and does not become "latest".
+3. Tag that commit and push the tag: `git tag -a v0.1.0 -m 'loker 0.1.0' && git push origin v0.1.0`.
+   `.github/workflows/release.yml` builds the four archives, tries the
+   installers on them, writes `SHA256SUMS`, and creates the GitHub release
+   with them and `install.sh`.
    The release notes are that version's section of `CHANGELOG.md`. The
    release is created as a draft, gets every file, and is published last, so
    the install script's "latest" never points at a release that is half
@@ -146,11 +161,12 @@ binaries (`loker-linux-x64`, `loker-linux-arm64`, `loker-darwin-arm64`,
 
 ```sh
 sha256sum --check --ignore-missing SHA256SUMS
-gh attestation verify loker-linux-x64 --repo 0xrsydn/loker
+gh attestation verify loker-x86_64-unknown-linux-musl.tar.gz --repo 0xrsydn/loker
+gh attestation verify "$(command -v loker)" --repo 0xrsydn/loker
 ```
 
 The install script and the npm package check `SHA256SUMS` themselves. The
-attestation shows the binary was built by this repository's release
+attestation, for an archive or the unpacked binary, shows it was built by this repository's release
 workflow from the tagged commit. The workflow's actions are pinned to commit
 SHAs, and Dependabot proposes updates to them weekly.
 
