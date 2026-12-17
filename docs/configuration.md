@@ -32,6 +32,10 @@ enabled = false        # listed but skipped
 [[sources]]
 id = "lokerid"         # Loker.id, Indonesian on-site, hybrid and remote jobs
 pages = 3              # 21 jobs per page; at most 20 pages without a login
+
+[[sources]]
+id = "dealls"          # Dealls, Indonesian on-site, hybrid and remote jobs
+pages = 3              # 55 jobs per page; each job adds one detail request
 ```
 
 config.toml holds intent (which sources, with what parameters); what

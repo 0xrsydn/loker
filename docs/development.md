@@ -51,7 +51,7 @@ prints exactly what the MCP tool returns as structured content.
 | Crate | Role |
 |---|---|
 | `loker-core` | Domain model, eligibility verdicts, `normalize` (match keys, URLs, pay, locations), `dedup` (which listings are one job and what that job says, with no IO), the SQLite store that loads rows for those rules and writes their answers, and `api`: the typed v1 contract plus the store-only operations. No transport code. |
-| `loker-sources` | Adapters (`fetch` + `transform` each): Himalayas, Jobicy, Remote OK, We Work Remotely, Loker.id, Y Combinator, Workable (search and boards), Greenhouse, Ashby, Lever, Recruitee, SmartRecruiters; `Source` dispatch and `ingest`, the one fetch → transform → store path |
+| `loker-sources` | Adapters (`fetch` + `transform` each): Himalayas, Jobicy, Remote OK, We Work Remotely, Loker.id, Dealls, Y Combinator, Workable (search and boards), Greenhouse, Ashby, Lever, Recruitee, SmartRecruiters; `Source` dispatch and `ingest`, the one fetch → transform → store path |
 | `loker` | `App`, the handle every adapter holds; the CLI (`main.rs`) and MCP adapter (`mcp.rs`) |
 
 The v1 contract is committed as JSON Schemas in `schema/v1/` (`loker schema

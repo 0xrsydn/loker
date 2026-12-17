@@ -313,6 +313,16 @@ fn route(target: &str, shrink: bool) -> (&'static str, Value) {
         "/penjualan/e-commerce/host-live-streaming-pt-contoh-jakarta.html" => {
             ("200 OK", lokerid_detail(1))
         }
+        "/v1/explore-job/job" if query.contains("page=2") => (
+            "200 OK",
+            json!({ "data": { "docs": [], "totalPages": 2, "page": 2 } }),
+        ),
+        "/v1/explore-job/job" => (
+            "200 OK",
+            json!({ "data": { "docs": dealls_listed(), "totalPages": 2, "page": 1 } }),
+        ),
+        "/v1/job-portal/job/public/slug/data-entry-86" => ("200 OK", dealls_detail(0)),
+        "/v1/job-portal/job/public/slug/graphic-design-intern-2" => ("200 OK", dealls_detail(1)),
         _ => ("404 Not Found", json!({})),
     }
 }
@@ -732,6 +742,106 @@ fn lokerid_detail(index: usize) -> Value {
         obj.insert("locations".into(), Value::Null);
     }
     json!({ "jobId": obj["id"].clone(), "job": job, "company": company })
+}
+
+fn dealls_listed() -> Vec<Value> {
+    vec![
+        json!({
+            "id": "6ac761de4595b300124c72f9",
+            "slug": "data-entry-86",
+            "role": "Data Entry",
+            "employmentTypes": ["fullTime"],
+            "workplaceType": "onSite",
+            "publishedAt": "2026-12-16T09:00:00.000Z",
+            "status": "active",
+            "salaryType": "paid",
+            "salaryRange": { "start": 5000000, "end": 6000000 },
+            "country": { "name": "Indonesia", "id": 102 },
+            "city": { "name": "Jakarta Selatan", "id": 158 },
+            "companyId": "677b8480ec759900123d97a9",
+            "company": {
+                "name": "PT Contoh",
+                "id": "677b8480ec759900123d97a9",
+                "sector": "Financial Investment",
+                "slug": "pt-contoh",
+                "verified": true
+            }
+        }),
+        json!({
+            "id": "6b236befdf19cf001229ba0b",
+            "slug": "graphic-design-intern-2",
+            "role": "Graphic Design Intern",
+            "employmentTypes": ["internship"],
+            "workplaceType": "remote",
+            "publishedAt": "2026-12-16T10:00:00.000Z",
+            "status": "active",
+            "salaryType": "paid",
+            "salaryRange": { "start": 1100000, "end": 1200000 },
+            "country": { "name": "Indonesia", "id": 102 },
+            "city": { "name": "Indonesia", "id": 49181 },
+            "companyId": "677b8480ec759900123d97b0",
+            "company": {
+                "name": "PT Contoh Media",
+                "id": "677b8480ec759900123d97b0",
+                "sector": "Digital, Tech, Content, Media, Creative",
+                "slug": "pt-contoh-media",
+                "verified": true
+            }
+        }),
+    ]
+}
+
+fn dealls_detail(index: usize) -> Value {
+    let listed = dealls_listed();
+    let mut job = listed[index].clone();
+    let (description, responsibilities, requirements, external, location, category, subcategory) =
+        if index == 0 {
+            (
+                Value::Null,
+                json!("<ul><li>Input records.</li></ul>"),
+                json!("<ul><li>Know Excel.</li></ul>"),
+                Value::Null,
+                json!({
+                    "country": { "name": "Indonesia", "id": 102 },
+                    "city": { "name": "Jakarta Selatan", "id": 158 }
+                }),
+                "Admin & Office Operations",
+                "Documentation & Data Administration",
+            )
+        } else {
+            (
+                json!("<p>Design social posts.</p>"),
+                json!("<ul><li>Make visuals.</li></ul>"),
+                json!("<ul><li>Know Figma.</li></ul>"),
+                json!("https://careers.example/design-intern"),
+                Value::Null,
+                "Art, Media & Communications",
+                "Visual Art, Design & Creative",
+            )
+        };
+    let obj = job.as_object_mut().unwrap();
+    obj.insert("closed".into(), json!(false));
+    obj.insert("description".into(), description);
+    obj.insert("responsibilities".into(), responsibilities);
+    obj.insert("requirements".into(), requirements);
+    obj.insert("externalPlatformApplyUrl".into(), external);
+    obj.insert("location".into(), location);
+    obj.insert("jobRoleCategory".into(), json!({ "name": category }));
+    obj.insert("jobRoleSubCategory".into(), json!({ "name": subcategory }));
+    obj.insert(
+        "company".into(),
+        json!({
+            "name": obj["company"]["name"].clone(),
+            "slug": obj["company"]["slug"].clone(),
+            "description": "<p>Company profile.</p>",
+            "superAdminEmail": "secret@example.com"
+        }),
+    );
+    obj.insert(
+        "stats".into(),
+        json!({ "viewCount": 12674, "applicantCount": 4652 }),
+    );
+    json!({ "code": 200, "data": { "result": job } })
 }
 
 struct Home {
@@ -2283,6 +2393,111 @@ fn lokerid_end_to_end() {
     )["structuredContent"]
         .clone();
     assert_eq!(got["jobs"][0]["eligible"]["kind"], "yes", "{got:#}");
+}
+
+#[test]
+fn dealls_end_to_end() {
+    let stub = stub();
+    let home = Home::new("dealls", &stub);
+
+    let r = home.json(&["ingest", "dealls", "--pages", "2", "--json"]);
+    assert_eq!(r["new"], 2, "{r:#}");
+    let asked = stub.log.lock().unwrap().clone();
+    assert!(
+        asked.iter().any(|t| t.starts_with("/v1/explore-job/job")
+            && t.contains("page=1")
+            && t.contains("limit=55")),
+        "{asked:?}"
+    );
+    assert!(
+        asked
+            .iter()
+            .any(|t| t.starts_with("/v1/explore-job/job") && t.contains("page=2")),
+        "the second page is asked too: {asked:?}"
+    );
+    for slug in ["data-entry-86", "graphic-design-intern-2"] {
+        let path = format!("/v1/job-portal/job/public/slug/{slug}");
+        assert!(asked.contains(&path), "detail {slug}: {asked:?}");
+    }
+
+    let r = home.json(&["search", "--json"]);
+    let jobs = r["jobs"].as_array().unwrap();
+    assert_eq!(jobs.len(), 2, "{r:#}");
+    let by_title = |title: &str| {
+        jobs.iter()
+            .find(|j| j["title"] == title)
+            .cloned()
+            .unwrap_or_else(|| panic!("{title} missing: {r:#}"))
+    };
+    let local = by_title("Data Entry");
+    assert_eq!(local["company"], "PT Contoh");
+    assert_eq!(
+        local["url"],
+        "https://dealls.com/loker/data-entry-86~pt-contoh"
+    );
+    assert_eq!(local["eligibility"]["workplace"], "onsite", "{local:#}");
+    assert_eq!(local["eligibility"]["onsiteCity"], "Jakarta Selatan");
+    assert_eq!(local["eligibility"]["countries"], json!(["ID"]));
+    assert_eq!(local["eligibility"]["scope"], "onsite");
+    assert_eq!(local["employmentType"], "full_time");
+    assert_eq!(local["pay"]["base"][0]["currency"], "IDR");
+    assert_eq!(local["pay"]["base"][0]["period"], "month");
+    assert_eq!(
+        (
+            local["pay"]["base"][0]["min"].clone(),
+            local["pay"]["base"][0]["max"].clone()
+        ),
+        (json!(5000000.0), json!(6000000.0))
+    );
+    assert_eq!(local["postedAt"], "2026-12-16T09:00:00Z");
+
+    let remote = by_title("Graphic Design Intern");
+    assert_eq!(remote["company"], "PT Contoh Media");
+    assert_eq!(remote["url"], "https://careers.example/design-intern");
+    assert_eq!(
+        remote["sources"][0]["url"],
+        "https://dealls.com/loker/graphic-design-intern-2~pt-contoh-media"
+    );
+    assert_eq!(remote["eligibility"]["workplace"], "remote", "{remote:#}");
+    assert_eq!(remote["eligibility"]["elsewhere"], "excluded", "{remote:#}");
+    assert_eq!(remote["eligibility"]["countries"], json!(["ID"]));
+    assert_eq!(remote["eligibility"]["scope"], "countries");
+    assert_eq!(remote["employmentType"], "internship");
+    assert_eq!(
+        (
+            remote["pay"]["base"][0]["min"].clone(),
+            remote["pay"]["base"][0]["max"].clone()
+        ),
+        (json!(1100000.0), json!(1200000.0))
+    );
+
+    let r = home.json(&["search", "--country", "ID", "--tz", "7", "--json"]);
+    let jobs = r["jobs"].as_array().unwrap();
+    assert_eq!(
+        jobs.len(),
+        1,
+        "the on-site job is not open to a viewer in Indonesia without accepting its city: {r:#}"
+    );
+    assert_eq!(jobs[0]["title"], "Graphic Design Intern");
+    assert_eq!(jobs[0]["eligible"]["kind"], "yes");
+
+    let r = home.json(&["search", "--country", "US", "--json"]);
+    assert_eq!(
+        r["jobs"].as_array().unwrap().len(),
+        0,
+        "domestic ID remote job is excluded outside Indonesia: {r:#}"
+    );
+
+    let v = home.json(&["verify", "dealls", "--json"]);
+    assert_eq!(v["ok"], true, "{v:#}");
+    assert_eq!(v["sources"][0]["source"], "dealls");
+    assert_eq!(v["sources"][0]["status"], "pass", "{v:#}");
+
+    let bad_country = home.run(&["ingest", "dealls", "--country", "ID", "--json"]);
+    assert!(
+        !bad_country.status.success(),
+        "dealls does not support --country"
+    );
 }
 
 #[test]

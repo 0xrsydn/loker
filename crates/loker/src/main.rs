@@ -28,13 +28,13 @@ struct Cli {
 enum Command {
     /// Fetch a source once and store what it returns (or every configured source with --all).
     Ingest {
-        /// Source: himalayas, jobicy, remoteok, weworkremotely, lokerid, workable, ycombinator, greenhouse:<board>, ashby:<board>, lever:<site>, recruitee:<board>, smartrecruiters:<company>, workable:<account>.
+        /// Source: himalayas, jobicy, remoteok, weworkremotely, lokerid, dealls, workable, ycombinator, greenhouse:<board>, ashby:<board>, lever:<site>, recruitee:<board>, smartrecruiters:<company>, workable:<account>.
         #[arg(required_unless_present = "all")]
         source: Option<String>,
         /// Every enabled source in config.toml; exits non-zero if any fails.
         #[arg(long, conflicts_with_all = ["source", "pages", "country", "company", "remote"])]
         all: bool,
-        /// Pages to fetch, default 3, at most 50 (himalayas, workable: 20 jobs each; lokerid: 21 jobs each, at most 20 pages; ycombinator: 40 companies each).
+        /// Pages to fetch, default 3, at most 50 (himalayas, workable: 20 jobs each; lokerid: 21 jobs each, at most 20 pages; dealls: 55 jobs each; ycombinator: 40 companies each).
         #[arg(long)]
         pages: Option<u32>,
         /// Only fetch jobs the source says are open to this country (ISO code; himalayas, workable).
@@ -208,7 +208,7 @@ enum SkillCommand {
 enum ConfigCommand {
     /// Write a starting config.toml (refuses to overwrite one).
     Init {
-        /// Where you are (ISO code): turns on Himalayas' and Workable's search for it (and Indonesian boards like Loker.id for ID).
+        /// Where you are (ISO code): turns on Himalayas' and Workable's search for it (and Indonesian boards like Loker.id and Dealls for ID).
         #[arg(long)]
         country: Option<String>,
     },

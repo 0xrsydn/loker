@@ -252,6 +252,10 @@ pub fn template(country: Option<&str>) -> String {
             "# [[sources]]\n# id = \"lokerid\"\n# pages = 3            # 21 jobs per page; at most 20 pages without a login",
             "[[sources]]\nid = \"lokerid\"\npages = 3             # 21 jobs per page; at most 20 pages without a login",
         )
+        .replace(
+            "# [[sources]]\n# id = \"dealls\"\n# pages = 3            # 55 jobs per page; each job adds one detail request",
+            "[[sources]]\nid = \"dealls\"\npages = 3             # 55 jobs per page; each job adds one detail request",
+        )
     } else {
         text
     }
@@ -324,6 +328,11 @@ id = "weworkremotely"
 # id = "lokerid"
 # pages = 3            # 21 jobs per page; at most 20 pages without a login
 
+# Dealls: on-site, hybrid and remote jobs in Indonesia.
+# [[sources]]
+# id = "dealls"
+# pages = 3            # 55 jobs per page; each job adds one detail request
+
 # Workable's job search across every company on Workable: remote jobs only.
 # Not a published API (the one jobs.workable.com uses), so it is opt-in.
 # [[sources]]
@@ -379,8 +388,10 @@ mod tests {
         assert_eq!(get("himalayas").country, ["PH"]);
         assert_eq!(get("workable").country, ["PH"]);
         assert!(c.sources.iter().all(|s| s.id != "lokerid"));
+        assert!(c.sources.iter().all(|s| s.id != "dealls"));
         let id: super::Config = toml::from_str(&super::template(Some("ID"))).unwrap();
         assert!(id.sources.iter().any(|s| s.id == "lokerid"));
+        assert!(id.sources.iter().any(|s| s.id == "dealls"));
         assert_eq!(super::template(Some("PH")).matches("or a list").count(), 1);
         let many: super::Config = toml::from_str(
             "version = 1\n[[sources]]\nid = \"workable\"\ncountry = [\"PH\", \"ID\"]\n",
