@@ -323,6 +323,12 @@ fn route(target: &str, shrink: bool) -> (&'static str, Value) {
         ),
         "/v1/job-portal/job/public/slug/data-entry-86" => ("200 OK", dealls_detail(0)),
         "/v1/job-portal/job/public/slug/graphic-design-intern-2" => ("200 OK", dealls_detail(1)),
+        "/sitemap_index.xml" => ("200 OK", Value::String(glints_sitemap_index())),
+        "/sitemap_job_id_1.xml" => ("200 OK", Value::String(glints_sitemap_file())),
+        "/api/v2-alc/graphql" => ("200 OK", glints_recent()),
+        "/api/v2/job/c517b5f1-2ff9-46aa-8b4b-0a1d4b6b788f" => ("200 OK", glints_detail(0)),
+        "/api/v2/job/e242311c-f3c3-4095-bee8-b172465032a9" => ("200 OK", glints_detail(1)),
+        "/api/v2/job/bad00000-0000-4000-8000-000000000000" => ("200 OK", glints_detail(2)),
         _ => ("404 Not Found", json!({})),
     }
 }
@@ -842,6 +848,127 @@ fn dealls_detail(index: usize) -> Value {
         json!({ "viewCount": 12674, "applicantCount": 4652 }),
     );
     json!({ "code": 200, "data": { "result": job } })
+}
+
+fn glints_sitemap_index() -> String {
+    r#"<?xml version="1.0" encoding="UTF-8"?><sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<sitemap><loc>https://glints.com/sitemap_job_id_2.xml</loc></sitemap>
+<sitemap><loc>https://glints.com/sitemap_sourced_job_id_1.xml</loc></sitemap>
+<sitemap><loc>https://glints.com/sitemap_job_id_1.xml</loc></sitemap>
+</sitemapindex>"#
+        .to_string()
+}
+
+fn glints_sitemap_file() -> String {
+    r#"<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<url><loc>https://glints.com/id/opportunities/jobs/driver/c517b5f1-2ff9-46aa-8b4b-0a1d4b6b788f</loc></url>
+<url><loc>https://glints.com/id/en/opportunities/jobs/driver/c517b5f1-2ff9-46aa-8b4b-0a1d4b6b788f</loc></url>
+<url><loc>https://glints.com/id/opportunities/jobs/closed/bad00000-0000-4000-8000-000000000000</loc></url>
+</urlset>"#
+        .to_string()
+}
+
+fn glints_recent() -> Value {
+    json!({
+        "data": {
+            "b0": { "jobsInPage": [
+                { "id": "c517b5f1-2ff9-46aa-8b4b-0a1d4b6b788f", "updatedAt": "2026-12-16T09:00:00Z" }
+            ] },
+            "b1": { "jobsInPage": [
+                { "id": "e242311c-f3c3-4095-bee8-b172465032a9", "updatedAt": "2026-12-16T10:00:00Z" }
+            ] }
+        }
+    })
+}
+
+fn glints_description(text: &str) -> String {
+    json!({
+        "blocks": [
+            { "type": "unstyled", "text": text, "depth": 0 },
+            { "type": "unordered-list-item", "text": "Follow the schedule.", "depth": 0 }
+        ],
+        "entityMap": {}
+    })
+    .to_string()
+}
+
+fn glints_detail(index: usize) -> Value {
+    let mut job = json!({
+        "id": "c517b5f1-2ff9-46aa-8b4b-0a1d4b6b788f",
+        "title": "Driver",
+        "status": "OPEN",
+        "type": "FULL_TIME",
+        "workArrangementOption": "ONSITE",
+        "isRemote": false,
+        "shouldShowSalary": true,
+        "salaries": [{
+            "CurrencyCode": "IDR",
+            "salaryMode": "MONTH",
+            "salaryType": "BASIC",
+            "minAmount": 5000000,
+            "maxAmount": 6000000
+        }],
+        "descriptionJsonString": glints_description("Drive the directors."),
+        "createdAt": "2026-12-16T09:00:00Z",
+        "updatedAt": "2026-12-16T09:00:00Z",
+        "expiryDate": "2027-01-17",
+        "minYearsOfExperience": 1,
+        "maxYearsOfExperience": 3,
+        "country": { "code": "ID", "name": "Indonesia" },
+        "location": {
+            "name": "Cilandak",
+            "formattedName": "Cilandak",
+            "level": 4,
+            "countryCode": "ID",
+            "parents": [
+                { "name": "Jakarta Selatan", "formattedName": "Jakarta Selatan", "level": 3 },
+                { "name": "DKI Jakarta", "formattedName": "DKI Jakarta", "level": 2 },
+                { "name": "Indonesia", "formattedName": "Indonesia", "level": 1 }
+            ]
+        },
+        "skills": [{ "mustHave": true, "skill": { "name": "Driving" } }],
+        "company": { "id": "ed9814cf-3e1d-4c8a-b02d-ae365293e0c6", "name": "PT Contoh", "status": "VERIFIED" },
+        "hierarchicalJobCategory": {
+            "name": "Taxi Driver",
+            "level": 3,
+            "parents": [
+                { "name": "Supply Chain, Logistics & Transportation", "level": 1 },
+                { "name": "Transportation", "level": 2 }
+            ]
+        },
+        "jobSource": "EMPLOYER",
+        "source": "NATIVE",
+        "externalApplyURL": null
+    });
+    if index == 1 {
+        let obj = job.as_object_mut().unwrap();
+        obj.insert("id".into(), json!("e242311c-f3c3-4095-bee8-b172465032a9"));
+        obj.insert("title".into(), json!("Teknisi"));
+        obj.insert("updatedAt".into(), json!("2026-12-16T10:00:00Z"));
+        obj.insert("type".into(), json!("CONTRACT"));
+        obj.insert("workArrangementOption".into(), json!("REMOTE"));
+        obj.insert("isRemote".into(), json!(true));
+        obj.insert("shouldShowSalary".into(), json!(false));
+        obj.insert("salaries".into(), Value::Null);
+        obj.insert(
+            "descriptionJsonString".into(),
+            json!(glints_description("Repair machines.")),
+        );
+        obj.insert(
+            "externalApplyURL".into(),
+            json!("https://careers.example/teknisi"),
+        );
+        obj.insert(
+            "company".into(),
+            json!({ "id": "05054baa-41f3-4a7b-ab40-927a0e10e247", "name": "PT Contoh Media", "status": "VERIFIED" }),
+        );
+    }
+    if index == 2 {
+        job.as_object_mut()
+            .unwrap()
+            .insert("status".into(), json!("CLOSED"));
+    }
+    json!({ "code": "OK", "data": job })
 }
 
 struct Home {
@@ -2498,6 +2625,147 @@ fn dealls_end_to_end() {
         !bad_country.status.success(),
         "dealls does not support --country"
     );
+}
+
+#[test]
+fn glints_end_to_end() {
+    let stub = stub();
+    let home = Home::new("glints", &stub);
+
+    let r = home.json(&["ingest", "glints", "--pages", "1", "--json"]);
+    assert_eq!(r["new"], 2, "{r:#}");
+    let asked = stub.log.lock().unwrap().clone();
+    assert!(
+        asked.contains(&"/sitemap_index.xml".to_string()),
+        "{asked:?}"
+    );
+    assert!(
+        asked.contains(&"/sitemap_job_id_1.xml".to_string()),
+        "the first native sitemap is read: {asked:?}"
+    );
+    assert!(
+        !asked
+            .iter()
+            .any(|t| t.contains("sitemap_job_id_2") || t.contains("sourced_job_id")),
+        "pages=1 keeps the first native sitemap only: {asked:?}"
+    );
+    assert!(
+        asked
+            .iter()
+            .any(|t| t.starts_with("/api/v2-alc/graphql") && t.contains("op=searchJobsV3")),
+        "{asked:?}"
+    );
+    for id in [
+        "c517b5f1-2ff9-46aa-8b4b-0a1d4b6b788f",
+        "e242311c-f3c3-4095-bee8-b172465032a9",
+        "bad00000-0000-4000-8000-000000000000",
+    ] {
+        let path = format!("/api/v2/job/{id}");
+        assert!(asked.contains(&path), "detail {id}: {asked:?}");
+    }
+    let bodies = stub.bodies.lock().unwrap().clone();
+    let search = bodies
+        .iter()
+        .find(|body| body["operationName"] == "searchJobsV3")
+        .unwrap_or_else(|| panic!("search request missing: {bodies:?}"));
+    let vars = search["variables"]
+        .as_object()
+        .unwrap_or_else(|| panic!("search variables object missing: {search:#}"));
+    assert_eq!(
+        vars.len(),
+        15,
+        "fifteen type-by-arrangement buckets: {vars:?}"
+    );
+    let first = &vars["b0"];
+    assert_eq!(first["CountryCode"], "ID");
+    assert_eq!(first["sortBy"], "LATEST");
+    assert_eq!(first["pageSize"], 50);
+    assert_eq!(first["page"], 1);
+    assert_eq!(first["includeExternalJobs"], false);
+    assert_eq!(first["type"], json!(["FULL_TIME"]));
+    assert_eq!(first["workArrangementOptions"], json!(["ONSITE"]));
+    let query = search["query"].as_str().unwrap();
+    assert_eq!(query.matches("searchJobsV3(data:").count(), 15, "{query}");
+    assert!(
+        query.contains("b0: searchJobsV3(data: $b0) { jobsInPage { id updatedAt } }"),
+        "{query}"
+    );
+    assert!(!query.contains("{{"), "{query}");
+
+    let r = home.json(&["search", "--json"]);
+    let jobs = r["jobs"].as_array().unwrap();
+    assert_eq!(jobs.len(), 2, "{r:#}");
+    let by_title = |title: &str| {
+        jobs.iter()
+            .find(|job| job["title"] == title)
+            .cloned()
+            .unwrap_or_else(|| panic!("{title} missing: {r:#}"))
+    };
+    let local = by_title("Driver");
+    assert_eq!(local["company"], "PT Contoh");
+    assert_eq!(
+        local["url"],
+        "https://glints.com/id/opportunities/jobs/c517b5f1-2ff9-46aa-8b4b-0a1d4b6b788f"
+    );
+    assert_eq!(local["eligibility"]["workplace"], "onsite", "{local:#}");
+    assert_eq!(local["eligibility"]["onsiteCity"], "Jakarta Selatan");
+    assert_eq!(local["eligibility"]["countries"], json!(["ID"]));
+    assert_eq!(local["eligibility"]["scope"], "onsite");
+    assert_eq!(local["employmentType"], "full_time");
+    assert_eq!(local["pay"]["base"][0]["currency"], "IDR");
+    assert_eq!(local["pay"]["base"][0]["period"], "month");
+    assert_eq!(
+        (
+            local["pay"]["base"][0]["min"].clone(),
+            local["pay"]["base"][0]["max"].clone()
+        ),
+        (json!(5000000.0), json!(6000000.0))
+    );
+    assert_eq!(local["postedAt"], "2026-12-16T09:00:00Z");
+    assert_eq!(local["experience"]["minYears"], 1);
+    assert_eq!(local["experience"]["maxYears"], 3);
+
+    let remote = by_title("Teknisi");
+    assert_eq!(remote["company"], "PT Contoh Media");
+    assert_eq!(remote["url"], "https://careers.example/teknisi");
+    assert_eq!(
+        remote["sources"][0]["url"],
+        "https://glints.com/id/opportunities/jobs/e242311c-f3c3-4095-bee8-b172465032a9"
+    );
+    assert_eq!(remote["eligibility"]["workplace"], "remote", "{remote:#}");
+    assert_eq!(remote["eligibility"]["countries"], json!(["ID"]));
+    assert_eq!(remote["eligibility"]["scope"], "countries");
+    assert_eq!(remote["employmentType"], "contract");
+    assert!(remote["pay"].is_null(), "{remote:#}");
+
+    let r = home.json(&["ingest", "glints", "--pages", "1", "--json"]);
+    assert_eq!(r["new"], 0, "a second pass refetches no known job: {r:#}");
+    assert_eq!(
+        r["unchanged"], 2,
+        "a second pass refreshes known live jobs so staleness does not close them: {r:#}"
+    );
+    let asked = stub.log.lock().unwrap().clone();
+    for id in [
+        "c517b5f1-2ff9-46aa-8b4b-0a1d4b6b788f",
+        "e242311c-f3c3-4095-bee8-b172465032a9",
+    ] {
+        let path = format!("/api/v2/job/{id}");
+        assert_eq!(
+            asked.iter().filter(|target| *target == &path).count(),
+            1,
+            "known detail {id} is not fetched twice: {asked:?}"
+        );
+    }
+
+    let r = home.json(&["search", "--country", "ID", "--tz", "7", "--json"]);
+    let jobs = r["jobs"].as_array().unwrap();
+    assert_eq!(
+        jobs.len(),
+        1,
+        "the on-site job is not open to a viewer in Indonesia without accepting its city: {r:#}"
+    );
+    assert_eq!(jobs[0]["title"], "Teknisi");
+    assert_eq!(jobs[0]["eligible"]["kind"], "yes");
 }
 
 #[test]

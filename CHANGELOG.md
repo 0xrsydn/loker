@@ -17,6 +17,9 @@ the CLI commands and flags, the MCP tools, the JSON contract in `schema/v1/`
   included in `loker config init --country ID`.
 - `dealls` source for Indonesian job listings from Dealls (`loker ingest dealls`),
   included in `loker config init --country ID`.
+- `glints` source for Indonesian job listings from Glints (`loker ingest glints`),
+  reusing unchanged stored details across runs and included in
+  `loker config init --country ID`.
 - `--accept-onsite` (`acceptOnsiteIn` in JSON/MCP) on `search` and `get`: on-site
   and hybrid jobs in cities you list now return `yes` instead of being dropped.
 - Indonesian role titles, categories and `staf`/`staff` seniority rules in the

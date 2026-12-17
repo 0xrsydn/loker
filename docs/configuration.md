@@ -36,6 +36,10 @@ pages = 3              # 21 jobs per page; at most 20 pages without a login
 [[sources]]
 id = "dealls"          # Dealls, Indonesian on-site, hybrid and remote jobs
 pages = 3              # 55 jobs per page; each job adds one detail request
+
+[[sources]]
+id = "glints"          # Glints, Indonesian jobs: sitemap files plus recent search; reuses unchanged details
+pages = 1              # 100 jobs per sitemap file; first run also checks ~750 recent jobs
 ```
 
 config.toml holds intent (which sources, with what parameters); what

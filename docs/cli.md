@@ -7,7 +7,7 @@ stands in for `loker`.
 ## Set up and fill the store
 
 ```sh
-loker config init --country ID         # starter sources, with Himalayas, Workable, Loker.id and Dealls for Indonesia
+loker config init --country ID         # starter sources, with Himalayas, Workable, Loker.id, Dealls and Glints for Indonesia
 loker ingest --all                     # fetch them all (without a config: the starter sources)
 loker doctor                           # setup, database, each source's last fetch; --live fetches too
 loker stats                            # what is stored
@@ -21,6 +21,7 @@ loker ingest ashby:clera               # one company's board: ashby:<slug>, gree
 loker ingest remoteok                  # also: jobicy, weworkremotely
 loker ingest lokerid --pages 3         # Loker.id, the Indonesian job board: on-site, hybrid and remote
 loker ingest dealls --pages 3          # Dealls, Indonesian jobs: 55 listings per page, one detail request each
+loker ingest glints --pages 1          # Glints, Indonesian jobs: newest sitemap files (100 each) plus recent search; reuses unchanged details
 loker ingest workable --country PH     # Workable's search, remote jobs; opt-in (not a published API)
 loker ingest ycombinator --pages 50    # YC's whole board: a sitemap, then one request per company (~2 h)
 ```

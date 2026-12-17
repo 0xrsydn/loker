@@ -3,6 +3,7 @@ pub mod commoncrawl;
 pub mod dealls;
 pub mod decisions;
 pub mod discover;
+pub mod glints;
 pub mod greenhouse;
 pub mod himalayas;
 pub mod jobicy;
@@ -53,6 +54,7 @@ pub const SOURCES: &[&str] = &[
     "ycombinator",
     "lokerid",
     "dealls",
+    "glints",
     "greenhouse:<board>",
     "ashby:<board>",
     "lever:<site>",
@@ -71,6 +73,7 @@ pub enum Source {
     Ycombinator,
     LokerId,
     Dealls,
+    Glints,
     Greenhouse(String),
     Ashby(String),
     Lever(String),
@@ -103,6 +106,7 @@ impl Source {
                 "ycombinator" => Ok(Source::Ycombinator),
                 "lokerid" => Ok(Source::LokerId),
                 "dealls" => Ok(Source::Dealls),
+                "glints" => Ok(Source::Glints),
                 _ => Err(bad()),
             },
             Some(("greenhouse", b)) => Ok(Source::Greenhouse(board(b)?)),
@@ -125,6 +129,7 @@ impl Source {
             Source::Ycombinator => yc::SOURCE_ID.into(),
             Source::LokerId => lokerid::SOURCE_ID.into(),
             Source::Dealls => dealls::SOURCE_ID.into(),
+            Source::Glints => glints::SOURCE_ID.into(),
             Source::Greenhouse(b) => format!("greenhouse:{}", b.to_lowercase()),
             Source::Ashby(b) => format!("ashby:{}", b.to_lowercase()),
             Source::Lever(b) => format!("lever:{}", b.to_lowercase()),
@@ -149,7 +154,8 @@ impl Source {
             | Source::Workable
             | Source::Ycombinator
             | Source::LokerId
-            | Source::Dealls => SourceKind::Aggregator,
+            | Source::Dealls
+            | Source::Glints => SourceKind::Aggregator,
         }
     }
 
@@ -180,6 +186,7 @@ impl Source {
             | Source::Ycombinator
             | Source::LokerId
             | Source::Dealls
+            | Source::Glints
             | Source::Greenhouse(_)
             | Source::Ashby(_) => None,
         }
@@ -194,13 +201,14 @@ impl Source {
             | Source::Workable => true,
             Source::Ycombinator
             | Source::LokerId
+            | Source::Dealls
+            | Source::Glints
             | Source::Greenhouse(_)
             | Source::Ashby(_)
             | Source::Lever(_)
             | Source::Recruitee(_)
             | Source::SmartRecruiters(_)
-            | Source::WorkableBoard(_)
-            | Source::Dealls => false,
+            | Source::WorkableBoard(_) => false,
         }
     }
 
@@ -213,6 +221,7 @@ impl Source {
             | Source::Ycombinator
             | Source::LokerId
             | Source::Dealls
+            | Source::Glints
             | Source::Greenhouse(_)
             | Source::Ashby(_)
             | Source::Lever(_)
@@ -232,6 +241,7 @@ impl Source {
             | Source::Workable
             | Source::LokerId
             | Source::Dealls
+            | Source::Glints
             | Source::Greenhouse(_)
             | Source::Ashby(_)
             | Source::Lever(_)
@@ -259,7 +269,8 @@ impl Source {
             | Source::Workable
             | Source::Ycombinator
             | Source::LokerId
-            | Source::Dealls => None,
+            | Source::Dealls
+            | Source::Glints => None,
         }
     }
 
@@ -273,6 +284,7 @@ impl Source {
             Source::Ycombinator => "www.ycombinator.com",
             Source::LokerId => "www.loker.id",
             Source::Dealls => "api.sejutacita.id",
+            Source::Glints => "glints.com",
             Source::Greenhouse(_) => "boards-api.greenhouse.io",
             Source::Ashby(_) => "api.ashbyhq.com",
             Source::Lever(_) => "api.lever.co",
@@ -312,6 +324,7 @@ impl Source {
                 )
                 .await
             }
+            Source::Glints => glints::fetch(client, pages, store).await,
             Source::Greenhouse(b) => greenhouse::fetch(client, b).await,
             Source::Ashby(b) => ashby::fetch(client, b).await,
             Source::Lever(b) => lever::fetch(client, b).await,
@@ -338,6 +351,7 @@ impl Source {
             Source::Ycombinator => yc::transform(raw),
             Source::LokerId => lokerid::transform(raw),
             Source::Dealls => dealls::transform(raw),
+            Source::Glints => glints::transform(raw),
             Source::Greenhouse(b) => greenhouse::transform(&id, b, raw),
             Source::Ashby(b) => ashby::transform(&id, b, raw),
             Source::Lever(b) => lever::transform(&id, b, raw),
@@ -361,7 +375,8 @@ impl Source {
             | Source::Workable
             | Source::Ycombinator
             | Source::LokerId
-            | Source::Dealls => None,
+            | Source::Dealls
+            | Source::Glints => None,
         }
     }
 }
