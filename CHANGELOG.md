@@ -13,6 +13,12 @@ the CLI commands and flags, the MCP tools, the JSON contract in `schema/v1/`
 
 ### Added
 
+- `lokerid` source for Indonesian job listings from Loker.id (`loker ingest lokerid`),
+  included in `loker config init --country ID`.
+- `--accept-onsite` (`acceptOnsiteIn` in JSON/MCP) on `search` and `get`: on-site
+  and hybrid jobs in cities you list now return `yes` instead of being dropped.
+- Indonesian role titles, categories and `staf`/`staff` seniority rules in the
+  role classifier and seniority parser.
 - Release binaries come with build provenance attestations. Check one with
   `gh attestation verify loker-linux-x64 --repo 0xrsydn/loker`.
 

@@ -69,6 +69,11 @@ pub struct SearchParams {
     /// Keep only jobs whose verdict is at least this good: `yes`, or `maybe`
     /// (yes and maybe). Needs `country`. Without it, `unknown` jobs are kept too.
     pub min_verdict: Option<MinVerdict>,
+    /// On-site or hybrid jobs in these cities are acceptable to the viewer: an
+    /// exact, case-insensitive city name from the job's `eligibility.onsiteCity`.
+    /// Needs `country`.
+    #[serde(default)]
+    pub accept_onsite_in: Vec<String>,
     /// Keep only jobs at these levels (`intern`, `junior`, `mid`, `senior`,
     /// `lead`, `executive`), from the title or the source. Jobs that state no
     /// level (most of them) are dropped, so leave this out to see everything.
@@ -307,11 +312,26 @@ impl Hit {
     }
 }
 
-fn viewer(country: Option<&str>, tz: Option<f64>) -> Result<Option<Viewer>> {
+fn viewer(
+    country: Option<&str>,
+    tz: Option<f64>,
+    accept_onsite_in: &[String],
+) -> Result<Option<Viewer>> {
     if let Some(tz) = tz
         && !(-12.0..=14.0).contains(&tz)
     {
         return Err(Error::Invalid(format!("tz {tz} is outside -12..=14")));
+    }
+    let accept_onsite_in: Vec<String> = accept_onsite_in
+        .iter()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .collect();
+    if country.is_none() && !accept_onsite_in.is_empty() {
+        return Err(Error::Invalid(
+            "`acceptOnsiteIn` needs `country`: an accepted city is about a viewer".into(),
+        ));
     }
     country
         .map(|c| {
@@ -319,7 +339,7 @@ fn viewer(country: Option<&str>, tz: Option<f64>) -> Result<Option<Viewer>> {
                 .map(|code| Viewer {
                     country: code.to_string(),
                     tz,
-                    accept_onsite_in: Vec::new(),
+                    accept_onsite_in: accept_onsite_in.clone(),
                 })
                 .ok_or_else(|| Error::Invalid(format!("unknown country `{c}`")))
         })
@@ -328,7 +348,7 @@ fn viewer(country: Option<&str>, tz: Option<f64>) -> Result<Option<Viewer>> {
 
 pub async fn search_jobs(store: &Store, p: SearchParams) -> Result<SearchResult> {
     let limit = p.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
-    let viewer = viewer(p.country.as_deref(), p.tz)?;
+    let viewer = viewer(p.country.as_deref(), p.tz, &p.accept_onsite_in)?;
     if p.min_verdict.is_some() && viewer.is_none() {
         return Err(Error::Invalid(
             "`minVerdict` needs `country`: a verdict is about a viewer".into(),
@@ -355,6 +375,9 @@ pub async fn search_jobs(store: &Store, p: SearchParams) -> Result<SearchResult>
         any_word: p.any_word,
         newest: p.sort == Sort::Newest,
         country: viewer.as_ref().map(|v| v.country.clone()),
+        accept_onsite: viewer
+            .as_ref()
+            .is_some_and(|v| !v.accept_onsite_in.is_empty()),
         posted_after: posted_after.map(|t| t.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)),
         seniority: (!p.seniority.is_empty())
             .then(|| serde_json::to_string(&p.seniority))
@@ -508,6 +531,10 @@ pub struct GetJobsParams {
     pub country: Option<String>,
     /// Viewer's UTC offset in hours. Used with `country`.
     pub tz: Option<f64>,
+    /// On-site or hybrid jobs in these cities are acceptable to the viewer, as
+    /// in `search_jobs`. Needs `country`.
+    #[serde(default)]
+    pub accept_onsite_in: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, JsonSchema)]
@@ -524,7 +551,7 @@ pub async fn get_jobs(store: &Store, p: GetJobsParams) -> Result<GetJobsResult> 
     if p.ids.len() > MAX_LIMIT as usize {
         return Err(Error::Invalid(format!("at most {MAX_LIMIT} ids per call")));
     }
-    let viewer = viewer(p.country.as_deref(), p.tz)?;
+    let viewer = viewer(p.country.as_deref(), p.tz, &p.accept_onsite_in)?;
     let mut found: std::collections::HashMap<String, Job> = store
         .get(&p.ids)
         .await?
@@ -1100,9 +1127,9 @@ pub fn live_checks(r: &VerifyReport) -> Vec<DoctorCheck> {
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct IngestParams {
-    /// Source instance: `himalayas`, `jobicy`, `remoteok`, `weworkremotely`, `workable`, `ycombinator`, `greenhouse:<board>`, `ashby:<board>`, `lever:<site>`, `recruitee:<board>`, `smartrecruiters:<company>`, `workable:<account>`.
+    /// Source instance: `himalayas`, `jobicy`, `remoteok`, `weworkremotely`, `lokerid`, `workable`, `ycombinator`, `greenhouse:<board>`, `ashby:<board>`, `lever:<site>`, `recruitee:<board>`, `smartrecruiters:<company>`, `workable:<account>`.
     pub source: String,
-    /// Pages to fetch where the source paginates (himalayas and workable: 20 jobs a page; ycombinator: 40 companies a page), default 3, at most 50.
+    /// Pages to fetch where the source paginates (himalayas and workable: 20 jobs a page; lokerid: 21 jobs a page, at most 20 pages; ycombinator: 40 companies a page), default 3, at most 50.
     pub pages: Option<u32>,
     /// Ask the source for jobs open to this country only (ISO alpha-2), where supported (himalayas, workable).
     pub country: Option<String>,

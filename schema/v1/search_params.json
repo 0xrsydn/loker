@@ -146,6 +146,14 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
+    "acceptOnsiteIn": {
+      "default": [],
+      "description": "On-site or hybrid jobs in these cities are acceptable to the viewer: an\nexact, case-insensitive city name from the job's `eligibility.onsiteCity`.\nNeeds `country`.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
     "anyWord": {
       "default": false,
       "description": "Rank by score alone instead of putting jobs with every word first.",

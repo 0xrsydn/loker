@@ -50,8 +50,8 @@ Koper, a pink locker.
 - **One job, not five listings.** The same role on an aggregator and on the
   company's own board becomes one job that keeps every source's link.
 - **Many sources, one command.** Himalayas, Jobicy, Remote OK, We Work
-  Remotely and Y Combinator's board, plus any company's Ashby, Greenhouse,
-  Lever, Recruitee, SmartRecruiters or Workable board.
+  Remotely, Loker.id (Indonesia) and Y Combinator's board, plus any company's
+  Ashby, Greenhouse, Lever, Recruitee, SmartRecruiters or Workable board.
 - **It finds the boards too.** `loker discover` reads Common Crawl for company
   boards and checks which are live.
 - **Stale jobs close.** A listing its source no longer has is closed, and

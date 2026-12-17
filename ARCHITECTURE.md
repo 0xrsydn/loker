@@ -182,10 +182,11 @@ some word matches; a title weight of 5 beats 1, and 10 is no better. The
 level, years, role and date filters and `total` run in SQL over the derived
 columns, and only the page's jobs are read in full. The verdict stays in
 Rust (regions resolve through `country.rs`): with a `country`, SQL drops
-on-site and hybrid jobs (always `no`, since a search accepts no on-site city)
-and jobs restricted to other countries, and Rust takes the verdict of the
-rest from their eligibility column alone. That SQL must never be stricter
-than the verdict; `sql_filters_keep_exactly_the_jobs_the_rules_keep` in
+on-site and hybrid jobs unless the viewer accepts an on-site city
+(`acceptOnsiteIn`, which must name a country), drops jobs restricted to other
+countries, and Rust takes the verdict of the rest from their eligibility
+column alone; the accepted-city match itself stays in Rust. That SQL must
+never be stricter than the verdict; `sql_filters_keep_exactly_the_jobs_the_rules_keep` in
 `tests/search.rs` checks every filter against the rules, and `eval/scale`
 compares results and latency with an older binary on a real database.
 Search work grows with the matches, at one to three microseconds each plus
@@ -439,6 +440,7 @@ Combinator's 429.
   verdicts and no wrong ones. A location of just "Remote" may carry the
   employer's own country, so it stays unknown, as does a lone city (the
   normalizer's rule).
+- *Loker.id:* the Indonesian job board, first-party employer postings (on-site, hybrid and remote). The public page is a Remix app whose server calls a private API; the same loader data is served as JSON at `www.loker.id/...?_data=routes/<route-id>` (and embedded as `window.__remixContext`), which is what the adapter reads, without authentication. Listing pages hold 21 jobs; anonymous pagination stops after page 20 (page 21 is a login redirect), so the adapter clamps `pages` to 20 and treats the feed as partial: `complete_id` is `None`, and staleness closes listings. Each job's detail comes from the job URL plus its `_data` route, merged over the listing (the listing alone has `job_location_type`; the detail has the description, salary, skills and schema.org `ld_json`). A 404 or failed detail request is skipped (with a warning on error), failing the batch only if every detail fails; `verify` caps detail fetches to 20. Workplace comes from `job_location_type` and `is_remote`: `hybrid` is hybrid, else `is_remote` true or `remote` is remote, `dikantor` is on-site; a missing type is on-site only when `is_remote` says false, else unknown (with lower confidence `0.5`). Every listing is in Indonesia, so its country is `ID` with `elsewhere` excluded; on-site and hybrid jobs record the first city as `onsite_city`. The category joins the parent and child names so the classifier sees both. Loker.id's `Staff / Officer` level is the ordinary staff grade, not a staff-engineer level, so it states no seniority; Indonesian `staf <role>` and bare `staff <role>` titles are not read as Lead by `normalize::seniority`. Salary is IDR per month from `salary_min`/`salary_max`, omitted when `is_hide_salary` is true (some hidden listings still carry amounts). Dates come from `ld_json.datePosted`, else `published_at` in `+07:00`. The site allows all of `robots.txt`, but rate-limits bursts; details are fetched a few at a time with a small gap.
 - *Recruitee:* one request per board (`<slug>.recruitee.com/api/offers/`)
   returns every published offer with its description, so the fetch is the
   complete board. Flags say remote, hybrid or on-site, and an offer can set

@@ -28,13 +28,13 @@ struct Cli {
 enum Command {
     /// Fetch a source once and store what it returns (or every configured source with --all).
     Ingest {
-        /// Source: himalayas, jobicy, remoteok, weworkremotely, workable, ycombinator, greenhouse:<board>, ashby:<board>, lever:<site>, recruitee:<board>, smartrecruiters:<company>, workable:<account>.
+        /// Source: himalayas, jobicy, remoteok, weworkremotely, lokerid, workable, ycombinator, greenhouse:<board>, ashby:<board>, lever:<site>, recruitee:<board>, smartrecruiters:<company>, workable:<account>.
         #[arg(required_unless_present = "all")]
         source: Option<String>,
         /// Every enabled source in config.toml; exits non-zero if any fails.
         #[arg(long, conflicts_with_all = ["source", "pages", "country", "company", "remote"])]
         all: bool,
-        /// Pages to fetch, default 3, at most 50 (himalayas, workable: 20 jobs each; ycombinator: 40 companies each).
+        /// Pages to fetch, default 3, at most 50 (himalayas, workable: 20 jobs each; lokerid: 21 jobs each, at most 20 pages; ycombinator: 40 companies each).
         #[arg(long)]
         pages: Option<u32>,
         /// Only fetch jobs the source says are open to this country (ISO code; himalayas, workable).
@@ -57,6 +57,9 @@ enum Command {
         /// Only jobs open to someone based in this country (ISO code or name).
         #[arg(long)]
         country: Option<String>,
+        /// Accept on-site or hybrid jobs in these cities (needs --country), e.g. "Jakarta Selatan".
+        #[arg(long, value_delimiter = ',')]
+        accept_onsite: Vec<String>,
         /// Your UTC offset in hours, e.g. 7 or -5 or 5.5.
         #[arg(long, allow_hyphen_values = true)]
         tz: Option<f64>,
@@ -106,6 +109,9 @@ enum Command {
         /// Include the verdict for someone based in this country.
         #[arg(long)]
         country: Option<String>,
+        /// Accept on-site or hybrid jobs in these cities (needs --country), e.g. "Jakarta Selatan".
+        #[arg(long, value_delimiter = ',')]
+        accept_onsite: Vec<String>,
         /// Your UTC offset in hours.
         #[arg(long, allow_hyphen_values = true)]
         tz: Option<f64>,
@@ -202,7 +208,7 @@ enum SkillCommand {
 enum ConfigCommand {
     /// Write a starting config.toml (refuses to overwrite one).
     Init {
-        /// Where you are (ISO code): turns on Himalayas' and Workable's search for it.
+        /// Where you are (ISO code): turns on Himalayas' and Workable's search for it (and Indonesian boards like Loker.id for ID).
         #[arg(long)]
         country: Option<String>,
     },
@@ -343,6 +349,7 @@ async fn main() -> anyhow::Result<()> {
         Command::Search {
             query,
             country,
+            accept_onsite,
             tz,
             limit,
             offset,
@@ -362,6 +369,7 @@ async fn main() -> anyhow::Result<()> {
                 .search_jobs(SearchParams {
                     q,
                     country,
+                    accept_onsite_in: accept_onsite,
                     tz,
                     limit,
                     offset,
@@ -407,10 +415,18 @@ async fn main() -> anyhow::Result<()> {
         Command::Get {
             ids,
             country,
+            accept_onsite,
             tz,
             json,
         } => {
-            let result = app.get_jobs(GetJobsParams { ids, country, tz }).await?;
+            let result = app
+                .get_jobs(GetJobsParams {
+                    ids,
+                    country,
+                    accept_onsite_in: accept_onsite,
+                    tz,
+                })
+                .await?;
             if json {
                 print_json(&result)?;
             } else {

@@ -98,10 +98,11 @@ macro_rules! sources_col {
 macro_rules! search_filters {
     () => {
         " AND c.status = 'active'
-          AND (?3 IS NULL OR (IFNULL(c.scope, '') NOT IN ('onsite', 'hybrid')
-               AND (c.scope <> 'countries'
-                    OR COALESCE(json_extract(c.eligibility, '$.elsewhere'), 'excluded') <> 'excluded'
-                    OR EXISTS (SELECT 1 FROM json_each(c.eligibility, '$.countries') WHERE value = ?3))))
+          AND (?3 IS NULL OR ((?8 AND IFNULL(c.scope, '') IN ('onsite', 'hybrid'))
+               OR (IFNULL(c.scope, '') NOT IN ('onsite', 'hybrid')
+                   AND (c.scope <> 'countries'
+                        OR COALESCE(json_extract(c.eligibility, '$.elsewhere'), 'excluded') <> 'excluded'
+                        OR EXISTS (SELECT 1 FROM json_each(c.eligibility, '$.countries') WHERE value = ?3)))))
           AND (?4 IS NULL OR julianday(c.posted) >= julianday(?4))
           AND (?5 IS NULL OR c.seniority IN (SELECT value FROM json_each(?5)))
           AND (?6 IS NULL OR c.min_years IS NULL OR c.min_years <= ?6)
@@ -129,15 +130,15 @@ macro_rules! fts_all_words {
 
 macro_rules! fts_order {
     () => {
-        " ORDER BY CASE WHEN ?8 THEN 0 ELSE all_words END DESC,
-                   CASE WHEN ?9 THEN c.posted END DESC,
+        " ORDER BY CASE WHEN ?9 THEN 0 ELSE all_words END DESC,
+                   CASE WHEN ?10 THEN c.posted END DESC,
                    bm25(jobs_fts, 1.0, 5.0, 1.0, 1.0), c.id"
     };
 }
 
 macro_rules! fts_order_all_words {
     () => {
-        " ORDER BY CASE WHEN ?9 THEN c.posted END DESC,
+        " ORDER BY CASE WHEN ?10 THEN c.posted END DESC,
                    bm25(jobs_fts, 1.0, 5.0, 1.0, 1.0), c.id"
     };
 }
@@ -168,6 +169,7 @@ pub struct SearchFilter {
     pub any_word: bool,
     pub newest: bool,
     pub country: Option<String>,
+    pub accept_onsite: bool,
     pub posted_after: Option<String>,
     pub seniority: Option<String>,
     pub max_years: Option<i64>,
@@ -200,6 +202,7 @@ impl SearchFilter {
             .bind(self.seniority.as_deref())
             .bind(self.max_years)
             .bind(self.role_mask)
+            .bind(self.accept_onsite)
     }
 }
 
@@ -858,7 +861,7 @@ impl Store {
                 fts_from!(),
                 search_filters!(),
                 fts_order!(),
-                " LIMIT ?10 OFFSET ?11"
+                " LIMIT ?11 OFFSET ?12"
             )
         } else {
             concat!(
@@ -866,7 +869,7 @@ impl Store {
                 list_from!(),
                 search_filters!(),
                 list_order!(),
-                " LIMIT ?10 OFFSET ?11"
+                " LIMIT ?11 OFFSET ?12"
             )
         };
         f.bind(sqlx::query(sql), &fts)
@@ -896,7 +899,7 @@ impl Store {
             fts_from_all_words!(),
             search_filters!(),
             fts_order_all_words!(),
-            " LIMIT ?10 OFFSET ?11"
+            " LIMIT ?11 OFFSET ?12"
         );
         Ok(f.bind(sqlx::query(sql), &fts)
             .bind(f.any_word)

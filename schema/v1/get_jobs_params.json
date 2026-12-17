@@ -2,6 +2,14 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
+    "acceptOnsiteIn": {
+      "default": [],
+      "description": "On-site or hybrid jobs in these cities are acceptable to the viewer, as\nin `search_jobs`. Needs `country`.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
     "country": {
       "description": "Viewer's country, as in `search_jobs`, to include each job's verdict.",
       "type": [

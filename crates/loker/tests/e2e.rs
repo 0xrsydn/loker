@@ -293,6 +293,26 @@ fn route(target: &str, shrink: bool) -> (&'static str, Value) {
             items.extend(remoteok());
             ("200 OK", Value::Array(items))
         }
+        "/cari-lowongan-kerja" => (
+            "200 OK",
+            json!({
+                "jobs": lokerid_listed(),
+                "meta": { "current_page": 1, "last_page": 2, "per_page": 21, "total": 2 }
+            }),
+        ),
+        "/cari-lowongan-kerja/page/2" => (
+            "200 OK",
+            json!({
+                "jobs": [],
+                "meta": { "current_page": 2, "last_page": 2, "per_page": 21, "total": 2 }
+            }),
+        ),
+        "/administrasi/staf-admin/staf-admin-dokumen-pt-contoh-jakarta-selatan.html" => {
+            ("200 OK", lokerid_detail(0))
+        }
+        "/penjualan/e-commerce/host-live-streaming-pt-contoh-jakarta.html" => {
+            ("200 OK", lokerid_detail(1))
+        }
         _ => ("404 Not Found", json!({})),
     }
 }
@@ -563,6 +583,155 @@ fn remoteok() -> Vec<Value> {
         "salary_min": 90000, "salary_max": 110000, "date": "2026-09-25T10:00:00+00:00",
         "description": "<p>React at Globex.</p>"
     })]
+}
+
+fn lokerid_listed() -> Vec<Value> {
+    let jobs = [
+        json!({
+            "id": 15900001,
+            "slug": "staf-admin-dokumen-pt-contoh-jakarta-selatan",
+            "company_id": 1001,
+            "company_name": "PT Contoh",
+            "company_image": null,
+            "category": "Staf Admin",
+            "title": "Staff Admin Dokumen",
+            "status": "publish",
+            "location": "Jakarta Selatan",
+            "job_type": "Full Time",
+            "level": { "id": 7442, "name": "Staff / Officer", "slug": "staff-officer", "parent_id": 0 },
+            "post_date": "2026-12-16 09:00:00",
+            "published_at": "2026-12-16 09:05:00",
+            "closed_at": null,
+            "post_modified": "2026-12-16 09:05:00",
+            "need_urgent": false,
+            "isPremium": false,
+            "is_premium": false,
+            "is_from_register": false,
+            "is_hide_salary": false,
+            "is_remote": false,
+            "job_salary": "Rp4 – 5 Juta",
+            "salary": { "id": 1, "name": "Rp4 – 5 Juta", "slug": "rp4-5-juta" },
+            "salary_min": 4000000,
+            "salary_max": 5000000,
+            "job_location_type_id": 1,
+            "job_location_type": { "id": 1, "name": "Dikantor", "slug": "dikantor" },
+            "company_slug": "pt-contoh",
+            "categories": [{ "id": 10, "name": "Staf Admin", "slug": "staf-admin",
+                             "parent": { "id": 11, "name": "Administrasi", "slug": "administrasi" } }],
+            "locations": [{ "id": 20, "name": "Jakarta Selatan", "slug": "jakarta-selatan",
+                            "parent": { "id": 21, "name": "DKI Jakarta", "slug": "jakarta" } }],
+            "educations": [{ "id": 6339, "name": "SMA / SMK / STM", "slug": "sma-smk-stm" }],
+            "experiences": [],
+            "industries": [],
+            "job_skills": [{ "id": 1, "name": "Administrasi", "slug": "administrasi" }],
+            "types": [{ "id": 7262, "name": "Full Time", "slug": "purna-waktu" }],
+            "applied": false,
+            "offered": false,
+            "bookmarked": false
+        }),
+        json!({
+            "id": 15900002,
+            "slug": "host-live-streaming-pt-contoh-jakarta",
+            "company_id": 1002,
+            "company_name": "PT Contoh Media",
+            "company_image": null,
+            "category": "E-Commerce & Marketplace",
+            "title": "Host Live Streaming TikTok (WFH)",
+            "status": "publish",
+            "location": "Jakarta Selatan",
+            "job_type": "Part Time",
+            "level": { "id": 7441, "name": "Junior / Entry Level", "slug": "junior-entry-level", "parent_id": 0 },
+            "post_date": "2026-12-16 10:00:00",
+            "published_at": "2026-12-16 10:05:00",
+            "closed_at": null,
+            "post_modified": "2026-12-16 10:05:00",
+            "need_urgent": false,
+            "isPremium": false,
+            "is_premium": false,
+            "is_from_register": false,
+            "is_hide_salary": true,
+            "is_remote": true,
+            "job_salary": "Rp20 Juta Lebih",
+            "salary": { "id": 2, "name": "Rp20 Juta Lebih", "slug": "lebih-dari-rp-20-juta" },
+            "salary_min": 3648000,
+            "salary_max": 29184000,
+            "job_location_type_id": 2,
+            "job_location_type": { "id": 2, "name": "Remote", "slug": "remote" },
+            "company_slug": "pt-contoh-media",
+            "categories": [{ "id": 12, "name": "E-Commerce & Marketplace", "slug": "e-commerce",
+                             "parent": { "id": 13, "name": "Sales / Penjualan", "slug": "penjualan" } }],
+            "locations": [{ "id": 20, "name": "Jakarta Selatan", "slug": "jakarta-selatan",
+                            "parent": { "id": 21, "name": "DKI Jakarta", "slug": "jakarta" } }],
+            "educations": [],
+            "experiences": [],
+            "industries": [],
+            "job_skills": [{ "id": 2, "name": "Live Streaming", "slug": "live-streaming" }],
+            "types": [{ "id": 7250, "name": "Part Time", "slug": "paruh-waktu" }],
+            "applied": false,
+            "offered": false,
+            "bookmarked": false
+        }),
+    ];
+    jobs.to_vec()
+}
+
+fn lokerid_detail(index: usize) -> Value {
+    let listed = lokerid_listed();
+    let listing = listed[index].clone();
+    let (ld_json, content, benefits, company) = if index == 0 {
+        (
+            json!({
+                "@context": "https://schema.org",
+                "@type": "JobPosting",
+                "datePosted": "2026-12-16T09:05:00+07:00",
+                "description": "<p>Manage <strong>office</strong> documents.</p><ul><li>Filing</li></ul>",
+                "hiringOrganization": { "@type": "Organization", "name": "PT Contoh" },
+                "jobLocation": { "@type": "Place", "address": {
+                    "@type": "PostalAddress", "addressLocality": "Jakarta Selatan",
+                    "addressRegion": "DKI Jakarta", "addressCountry": "ID"
+                }},
+                "employmentType": "FULL_TIME",
+                "title": "Staff Admin Dokumen"
+            }),
+            "Manage office documents.",
+            Some("BPJS"),
+            json!({ "id": 1001, "name": "PT Contoh", "slug": "pt-contoh",
+                    "description": "A company.", "city": null, "industry": null, "company_size": null }),
+        )
+    } else {
+        (
+            json!({
+                "@context": "https://schema.org",
+                "@type": "JobPosting",
+                "datePosted": "2026-12-16T10:05:00+07:00",
+                "description": "<p>Host live streaming from home.</p>",
+                "hiringOrganization": { "@type": "Organization", "name": "PT Contoh Media" },
+                "jobLocation": { "@type": "Place", "address": {
+                    "@type": "PostalAddress", "addressLocality": "Jakarta Selatan",
+                    "addressRegion": "DKI Jakarta", "addressCountry": "ID"
+                }},
+                "employmentType": "PART_TIME",
+                "title": "Host Live Streaming TikTok (WFH)"
+            }),
+            "Host live streaming from home.",
+            None,
+            json!({ "id": 1002, "name": "PT Contoh Media", "slug": "pt-contoh-media",
+                    "description": "Another company.", "city": null, "industry": null, "company_size": null }),
+        )
+    };
+    let mut job = listing;
+    let obj = job.as_object_mut().unwrap();
+    obj.insert("ld_json".into(), ld_json);
+    obj.insert("content".into(), json!(content));
+    obj.insert("job_description".into(), json!(format!("<p>{content}</p>")));
+    obj.insert("qualifications".into(), json!(""));
+    obj.insert("responsibilities".into(), json!(""));
+    obj.insert("job_benefits".into(), json!(benefits));
+    obj.insert("screening_questions".into(), json!([]));
+    if index == 0 {
+        obj.insert("locations".into(), Value::Null);
+    }
+    json!({ "jobId": obj["id"].clone(), "job": job, "company": company })
 }
 
 struct Home {
@@ -1964,6 +2133,156 @@ fn workable_hybrid_page(times: usize) -> (&'static str, Value) {
             json!({ "results": [{ "shortcode": "F6A7B8C9D0", "workplace": "hybrid" }], "total": 2 }),
         )
     }
+}
+
+#[test]
+fn lokerid_end_to_end() {
+    let stub = stub();
+    let home = Home::new("lokerid", &stub);
+
+    let r = home.json(&["ingest", "lokerid", "--pages", "2", "--json"]);
+    assert_eq!(r["new"], 2, "{r:#}");
+    let asked = stub.log.lock().unwrap().clone();
+    assert!(
+        asked
+            .iter()
+            .any(|t| t.starts_with("/cari-lowongan-kerja") && t.contains("_data=routes")),
+        "{asked:?}"
+    );
+    assert!(
+        asked
+            .iter()
+            .any(|t| t.contains(".html") && t.contains("_data=routes")),
+        "{asked:?}"
+    );
+    assert!(
+        asked
+            .iter()
+            .any(|t| t.starts_with("/cari-lowongan-kerja/page/2")),
+        "the second page is asked too: {asked:?}"
+    );
+
+    let r = home.json(&["search", "--json"]);
+    let jobs = r["jobs"].as_array().unwrap();
+    assert_eq!(jobs.len(), 2, "{r:#}");
+    let by_title = |jobs: &[Value], title: &str| {
+        jobs.iter()
+            .find(|j| j["title"] == title)
+            .cloned()
+            .unwrap_or_else(|| panic!("{title} missing: {r:#}"))
+    };
+    let local = by_title(jobs, "Staff Admin Dokumen");
+    assert_eq!(local["company"], "PT Contoh");
+    assert_eq!(
+        local["url"],
+        "https://www.loker.id/administrasi/staf-admin/staf-admin-dokumen-pt-contoh-jakarta-selatan.html"
+    );
+    assert_eq!(local["eligibility"]["workplace"], "onsite", "{local:#}");
+    assert_eq!(local["eligibility"]["onsiteCity"], "Jakarta Selatan");
+    assert_eq!(local["eligibility"]["countries"], json!(["ID"]));
+    assert_eq!(local["pay"]["base"][0]["currency"], "IDR");
+    assert_eq!(local["pay"]["base"][0]["period"], "month");
+    assert_eq!(
+        (
+            local["pay"]["base"][0]["min"].clone(),
+            local["pay"]["base"][0]["max"].clone()
+        ),
+        (json!(4000000.0), json!(5000000.0))
+    );
+    assert_eq!(local["role"]["primary"], "admin", "{local:#}");
+    assert!(
+        local.get("seniority").is_none() || local["seniority"].is_null(),
+        "Staff / Officer is not a staff-engineer level: {local:#}"
+    );
+    assert_eq!(local["postedAt"], "2026-12-16T02:05:00Z");
+
+    let remote = by_title(jobs, "Host Live Streaming TikTok (WFH)");
+    assert_eq!(remote["company"], "PT Contoh Media");
+    assert_eq!(
+        remote["url"],
+        "https://www.loker.id/penjualan/e-commerce/host-live-streaming-pt-contoh-jakarta.html"
+    );
+    assert_eq!(remote["eligibility"]["workplace"], "remote", "{remote:#}");
+    assert_eq!(remote["eligibility"]["countries"], json!(["ID"]));
+    assert_eq!(remote["seniority"], "junior", "{remote:#}");
+    assert_eq!(
+        remote["role"]["primary"], "sales",
+        "the parent category Sales / Penjualan reaches the role: {remote:#}"
+    );
+    assert!(
+        remote.get("pay").is_none() || remote["pay"].is_null(),
+        "hidden salary stays out: {remote:#}"
+    );
+
+    let r = home.json(&["search", "--country", "ID", "--tz", "7", "--json"]);
+    let jobs = r["jobs"].as_array().unwrap();
+    assert_eq!(
+        jobs.len(),
+        1,
+        "on-site job is no without accepting its city: {r:#}"
+    );
+    assert_eq!(jobs[0]["title"], "Host Live Streaming TikTok (WFH)");
+    assert_eq!(jobs[0]["eligible"]["kind"], "yes");
+
+    let r = home.json(&[
+        "search",
+        "--country",
+        "ID",
+        "--tz",
+        "7",
+        "--accept-onsite",
+        "Jakarta Selatan",
+        "--json",
+    ]);
+    let jobs = r["jobs"].as_array().unwrap();
+    assert_eq!(jobs.len(), 2, "{r:#}");
+    assert!(jobs.iter().all(|j| j["eligible"]["kind"] == "yes"), "{r:#}");
+    let local = by_title(jobs, "Staff Admin Dokumen");
+    assert_eq!(local["eligible"]["kind"], "yes");
+    assert_eq!(local["eligibility"]["scope"], "onsite");
+
+    let cli = r.clone();
+    let mcp = home.mcp_call(
+        "search_jobs",
+        json!({"country": "ID", "tz": 7, "acceptOnsiteIn": ["Jakarta Selatan"]}),
+    );
+    assert_eq!(mcp["isError"], false, "{mcp:#}");
+    assert_eq!(
+        mcp["structuredContent"], cli,
+        "acceptOnsiteIn in MCP and CLI agree"
+    );
+
+    let r = home.json(&[
+        "search",
+        "--country",
+        "ID",
+        "--tz",
+        "7",
+        "--accept-onsite",
+        "Bandung",
+        "--json",
+    ]);
+    let jobs = r["jobs"].as_array().unwrap();
+    assert_eq!(
+        jobs.len(),
+        1,
+        "a different city keeps the on-site job out: {r:#}"
+    );
+    assert_eq!(jobs[0]["title"], "Host Live Streaming TikTok (WFH)");
+
+    let bad = home.run(&["search", "--accept-onsite", "Jakarta Selatan", "--json"]);
+    assert!(
+        !bad.status.success(),
+        "accepting a city without a country is an error"
+    );
+
+    let ids: Vec<Value> = jobs.iter().map(|j| j["id"].clone()).collect();
+    let got = home.mcp_call(
+        "get_jobs",
+        json!({"ids": ids, "country": "ID", "tz": 7, "acceptOnsiteIn": ["Bandung"]}),
+    )["structuredContent"]
+        .clone();
+    assert_eq!(got["jobs"][0]["eligible"]["kind"], "yes", "{got:#}");
 }
 
 #[test]

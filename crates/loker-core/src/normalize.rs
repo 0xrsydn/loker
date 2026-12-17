@@ -362,6 +362,57 @@ const NOT_LEVELS: &[&str] = &[
     "staff accountant",
     "lead generation",
     "lead gen",
+    "staf admin",
+    "staff admin dokumen",
+    "staff admin gudang",
+    "staff admin kantor",
+    "staff admin operasional",
+    "staff admin proyek",
+    "staff admin logistik",
+    "staff admin toko",
+    "staff admin penjualan",
+    "staff admin keuangan",
+    "staff admin pajak",
+    "staff administrasi",
+    "staf administrasi",
+    "staf sales",
+    "staff penjualan",
+    "staf penjualan",
+    "staf legal",
+    "staff produksi",
+    "staf produksi",
+    "staff gudang",
+    "staf gudang",
+    "staff keuangan",
+    "staf keuangan",
+    "staff akuntansi",
+    "staf akuntansi",
+    "staff pajak",
+    "staf pajak",
+    "staff hrd",
+    "staf hrd",
+    "staf hr",
+    "staf it",
+    "staf marketing",
+    "staff pemasaran",
+    "staf pemasaran",
+    "staff operasional",
+    "staf operasional",
+    "staff toko",
+    "staf toko",
+    "staff lapangan",
+    "staf lapangan",
+    "staff kasir",
+    "staf kasir",
+];
+
+const NOT_LEVEL_TITLES: &[&str] = &[
+    "staff admin",
+    "staff sales",
+    "staff legal",
+    "staff hr",
+    "staff it",
+    "staff marketing",
 ];
 
 pub fn seniority(stated: Option<&str>, title: &str) -> Option<Seniority> {
@@ -377,6 +428,9 @@ pub fn seniority(stated: Option<&str>, title: &str) -> Option<Seniority> {
 
 fn level_in(text: &str) -> Option<Seniority> {
     let mut t = words(text);
+    if NOT_LEVEL_TITLES.contains(&t.trim()) {
+        return None;
+    }
     for p in NOT_LEVELS {
         t = t.replace(&format!(" {p} "), " ");
     }

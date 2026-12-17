@@ -18,7 +18,8 @@ pub struct LokerMcp {
 impl LokerMcp {
     #[tool(
         description = "Full details (eligibility evidence, pay, tags, every source) for job ids from \
-                       `search_jobs`, with the viewer's verdict when `country` is given. Closed jobs are \
+                       `search_jobs`, with the viewer's verdict when `country` is given; `acceptOnsiteIn` accepts \
+                       on-site or hybrid jobs in those cities. Closed jobs are \
                        included with `status: closed`; unknown ids come back in `missing`.",
         annotations(read_only_hint = true)
     )]
@@ -39,7 +40,8 @@ impl LokerMcp {
                        (probably possible, not settled: it may be on-site, the viewer's hours are outside preferred \
                        ones, or it hints it is open more widely; worth offering, saying what is unsettled) or \
                        `unknown` (the posting doesn't say; not a recommendation, at most \"check the posting\"). \
-                       Jobs the viewer cannot take are dropped. `minVerdict: \"maybe\"` keeps yes and maybe: use \
+                       Jobs the viewer cannot take are dropped; `acceptOnsiteIn` accepts on-site or hybrid jobs in those \
+                       cities (needs `country`). `minVerdict: \"maybe\"` keeps yes and maybe: use \
                        it to find what the viewer can apply to; `\"yes\"` keeps only settled ones. If only a few \
                        jobs qualify, say so: a short list is a good answer. `experienceYears: 3` drops \
                        jobs that require more than 3 years and keeps those that state none; `seniority: [\"junior\"]` keeps \

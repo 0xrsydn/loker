@@ -22,7 +22,8 @@ search to agents over MCP.
 
 - Pass the person's `--country` and `--tz` so each job carries a verdict
   (`yes`, `maybe`, `unknown`) with a reason. `unknown` means the posting
-  doesn't say, not that they are excluded.
+  doesn't say, not that they are excluded. If they would take on-site or
+  hybrid work, add `--accept-onsite <city>` (JSON/MCP: `acceptOnsiteIn`).
 - Browse short, then read the picks: `loker search --titles` or
   `loker search --compact`, then `loker get <id>`.
 - To check whether anything fits, list everything they can apply to instead

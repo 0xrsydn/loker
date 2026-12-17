@@ -7,7 +7,7 @@ stands in for `loker`.
 ## Set up and fill the store
 
 ```sh
-loker config init --country ID         # starter sources, with Himalayas and Workable searching Indonesia
+loker config init --country ID         # starter sources, with Himalayas, Workable and Loker.id for Indonesia
 loker ingest --all                     # fetch them all (without a config: the starter sources)
 loker doctor                           # setup, database, each source's last fetch; --live fetches too
 loker stats                            # what is stored
@@ -19,6 +19,7 @@ One source at a time:
 loker ingest ashby:clera               # one company's board: ashby:<slug>, greenhouse:<slug>, lever:<site>,
                                        #   recruitee:<slug>, smartrecruiters:<company>, workable:<account>
 loker ingest remoteok                  # also: jobicy, weworkremotely
+loker ingest lokerid --pages 3         # Loker.id, the Indonesian job board: on-site, hybrid and remote
 loker ingest workable --country PH     # Workable's search, remote jobs; opt-in (not a published API)
 loker ingest ycombinator --pages 50    # YC's whole board: a sitemap, then one request per company (~2 h)
 ```
@@ -38,9 +39,11 @@ loker search backend --years 3                  # drops jobs asking for more tha
 loker search engineer --posted-within 30        # only jobs posted in the last 30 days; boards keep some open for years
 loker search engineer --sort newest             # newest first instead of best match; jobs with every word still lead
 loker search --role ai,data --country ID --compact   # by role, any level; `loker roles` lists them
+loker search --country ID --tz 7 --accept-onsite "Jakarta Selatan"   # also accept on-site/hybrid jobs in that city
 loker search --country ID --tz 7 --min-verdict yes --titles --limit 100   # everything you can apply to, one line each
 loker search --country ID --offset 20           # next page (each page reports its next offset)
 loker get j_6b78581675                          # full details for ids from a search
+loker get j_6b78581675 --country ID --accept-onsite "Jakarta Selatan"   # with the same viewer verdict
 ```
 
 A result names the job, the verdict for you with its reason, and the link:

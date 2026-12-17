@@ -1,9 +1,11 @@
 mod common;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use common::{days, ingest, job, store};
-use loker_core::api::{Hit, SearchParams, Sort, VerdictCounts, View, search_jobs};
+use loker_core::api::{
+    GetJobsParams, Hit, SearchParams, Sort, VerdictCounts, View, get_jobs, search_jobs,
+};
 use loker_core::model::{Elsewhere, Scope, Seniority};
 use loker_core::verdict::VerdictKind;
 
@@ -522,6 +524,123 @@ async fn a_country_list_drops_only_jobs_that_exclude_everyone_else() {
     }
 }
 
+#[tokio::test]
+async fn accepted_onsite_cities_make_office_jobs_yes() {
+    let s = store("onsite-accept").await;
+    let office = |id: &str, title: &str, scope: Scope, city: &str| {
+        let mut j = job("jobicy", id, "Co", title, scope, 0.8);
+        j.eligibility.onsite_city = Some(city.into());
+        j.eligibility.countries = vec!["ID".into()];
+        j
+    };
+    let jobs = [
+        office("onsite", "Onsite Engineer", Scope::Onsite, "Jakarta"),
+        office("hybrid", "Hybrid Engineer", Scope::Hybrid, "Bandung"),
+        job(
+            "jobicy",
+            "remote",
+            "Co",
+            "Remote Engineer",
+            Scope::Worldwide,
+            0.8,
+        ),
+    ];
+    ingest(&s, "jobicy", &jobs).await;
+
+    let found = |r: loker_core::api::SearchResult| {
+        r.jobs
+            .into_iter()
+            .map(|h| match h {
+                Hit::Titles(t) => (t.title, t.verdict),
+                _ => unreachable!(),
+            })
+            .collect::<BTreeSet<_>>()
+    };
+    let p = |cities: &[&str]| SearchParams {
+        country: Some("ID".into()),
+        accept_onsite_in: cities.iter().map(|c| c.to_string()).collect(),
+        view: View::Titles,
+        ..Default::default()
+    };
+
+    assert_eq!(
+        found(search_jobs(&s, p(&[" jakarta ", "  "])).await.unwrap()),
+        BTreeSet::from([
+            ("Onsite Engineer".into(), Some(VerdictKind::Yes)),
+            ("Remote Engineer".into(), Some(VerdictKind::Yes)),
+        ]),
+        "an accepted on-site city is yes (with whitespace trimmed) and its hybrid neighbor is no"
+    );
+    assert_eq!(
+        found(search_jobs(&s, p(&["BANDUNG"])).await.unwrap()),
+        BTreeSet::from([
+            ("Hybrid Engineer".into(), Some(VerdictKind::Yes)),
+            ("Remote Engineer".into(), Some(VerdictKind::Yes)),
+        ]),
+        "cities match case-insensitively for hybrid jobs too"
+    );
+    assert_eq!(
+        found(search_jobs(&s, p(&[])).await.unwrap()),
+        BTreeSet::from([("Remote Engineer".into(), Some(VerdictKind::Yes))]),
+        "without accepted cities, on-site and hybrid jobs stay dropped"
+    );
+
+    let all = search_jobs(&s, SearchParams::default()).await.unwrap();
+    let ids: Vec<String> = all.jobs.iter().map(|h| h.id().to_string()).collect();
+    let got = get_jobs(
+        &s,
+        GetJobsParams {
+            ids: ids.clone(),
+            country: Some("ID".into()),
+            tz: None,
+            accept_onsite_in: vec!["jakarta".into()],
+        },
+    )
+    .await
+    .unwrap();
+    let kinds: BTreeMap<String, Option<VerdictKind>> = got
+        .jobs
+        .into_iter()
+        .map(|h| (h.job.title, h.eligible.map(|v| v.kind)))
+        .collect();
+    assert_eq!(
+        kinds,
+        BTreeMap::from([
+            ("Onsite Engineer".to_string(), Some(VerdictKind::Yes)),
+            ("Hybrid Engineer".to_string(), Some(VerdictKind::No)),
+            ("Remote Engineer".to_string(), Some(VerdictKind::Yes)),
+        ]),
+        "get_jobs keeps the mismatched city with a no verdict"
+    );
+
+    match search_jobs(
+        &s,
+        SearchParams {
+            accept_onsite_in: vec!["Jakarta".into()],
+            ..Default::default()
+        },
+    )
+    .await
+    {
+        Err(loker_core::api::Error::Invalid(m)) => assert!(m.contains("acceptOnsiteIn")),
+        other => panic!("{other:?}"),
+    }
+    match get_jobs(
+        &s,
+        GetJobsParams {
+            ids,
+            country: None,
+            tz: None,
+            accept_onsite_in: vec!["Jakarta".into()],
+        },
+    )
+    .await
+    {
+        Err(loker_core::api::Error::Invalid(m)) => assert!(m.contains("acceptOnsiteIn")),
+        other => panic!("{other:?}"),
+    }
+}
+
 fn varied_jobs(n: usize) -> Vec<loker_core::model::NewJob> {
     use loker_core::model::{Elsewhere, TzStrength, TzWindow, Workplace};
     let mut seed: u64 = 0x9e37_79b9_7f4a_7c15;
@@ -565,6 +684,10 @@ fn varied_jobs(n: usize) -> Vec<loker_core::model::NewJob> {
                 Workplace::Onsite,
                 Workplace::Unknown,
             ][next(4)];
+            if matches!(e.workplace, Workplace::Onsite | Workplace::Hybrid) {
+                e.onsite_city =
+                    [None, Some("Jakarta Selatan"), Some("Bandung")][next(3)].map(str::to_string);
+            }
             e.elsewhere = [Elsewhere::Excluded, Elsewhere::NotStated, Elsewhere::Open][next(3)];
             e.countries = ["US", "ID", "DE", "BR"]
                 .iter()
@@ -647,10 +770,23 @@ async fn sql_filters_keep_exactly_the_jobs_the_rules_keep() {
     let mut by_query: std::collections::HashMap<(String, bool), Vec<String>> = Default::default();
     for _ in 0..100 {
         let country = [None, Some("ID"), Some("DE"), Some("US"), Some("BR")][next(5)];
+        let accept_onsite_in: Vec<String> = country
+            .map(|_| {
+                [
+                    vec![],
+                    vec!["Jakarta Selatan"],
+                    vec!["bandung", "Jakarta Selatan"],
+                ][next(3)]
+                .iter()
+                .map(|c| c.to_string())
+                .collect()
+            })
+            .unwrap_or_default();
         let p = SearchParams {
             q: ["", "engineer", "data analyst", "designer intern"][next(4)].into(),
             any_word: next(4) == 0,
             country: country.map(str::to_string),
+            accept_onsite_in: accept_onsite_in.clone(),
             tz: country.and([None, Some(7.0), Some(-5.0)][next(3)]),
             min_verdict: country
                 .and([None, Some(MinVerdict::Maybe), Some(MinVerdict::Yes)][next(3)]),
@@ -690,7 +826,7 @@ async fn sql_filters_keep_exactly_the_jobs_the_rules_keep() {
         let viewer = p.country.as_ref().map(|c| Viewer {
             country: c.clone(),
             tz: p.tz,
-            accept_onsite_in: vec![],
+            accept_onsite_in: accept_onsite_in.clone(),
         });
         let worst = match p.min_verdict {
             Some(MinVerdict::Yes) => VerdictKind::Yes,

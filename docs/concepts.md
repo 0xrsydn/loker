@@ -50,6 +50,12 @@ countries a plain list: `yes` from inside. The flag only fills in what a
 posting leaves unknown; a posting that says on-site, hybrid or remote keeps
 it.
 
+On-site and hybrid jobs are `no` unless the viewer accepts that city. Pass
+`--accept-onsite <city>` (repeatable or comma-separated, e.g.
+`--accept-onsite "Jakarta Selatan"`) with `--country`; the JSON and MCP
+spelling is `acceptOnsiteIn`. It matches the city name the source gives,
+case-insensitively.
+
 ## Jobs close
 
 A listing closes when a complete fetch of its source no longer has it (a

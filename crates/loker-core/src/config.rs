@@ -238,7 +238,7 @@ pub fn template(country: Option<&str>) -> String {
     let Some(c) = country else {
         return TEMPLATE.to_string();
     };
-    TEMPLATE
+    let text = TEMPLATE
         .replace(
             "# country = \"ID\"       # only jobs open to this country (worldwide + listed)",
             &format!("country = \"{c}\"         # only jobs open to this country (worldwide + listed)"),
@@ -246,7 +246,15 @@ pub fn template(country: Option<&str>) -> String {
         .replace(
             "# [[sources]]\n# id = \"workable\"\n# pages = 10           # 20 jobs per page\n# country = \"PH\"       # only jobs Workable places in this country",
             &format!("[[sources]]\nid = \"workable\"\npages = 10             # 20 jobs per page\ncountry = \"{c}\"         # only jobs Workable places in this country"),
+        );
+    if c == "ID" {
+        text.replace(
+            "# [[sources]]\n# id = \"lokerid\"\n# pages = 3            # 21 jobs per page; at most 20 pages without a login",
+            "[[sources]]\nid = \"lokerid\"\npages = 3             # 21 jobs per page; at most 20 pages without a login",
         )
+    } else {
+        text
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -311,6 +319,11 @@ id = "remoteok"
 [[sources]]
 id = "weworkremotely"
 
+# Loker.id: on-site, hybrid and remote jobs in Indonesia.
+# [[sources]]
+# id = "lokerid"
+# pages = 3            # 21 jobs per page; at most 20 pages without a login
+
 # Workable's job search across every company on Workable: remote jobs only.
 # Not a published API (the one jobs.workable.com uses), so it is opt-in.
 # [[sources]]
@@ -365,6 +378,9 @@ mod tests {
         let get = |id: &str| c.sources.iter().find(|s| s.id == id).unwrap();
         assert_eq!(get("himalayas").country, ["PH"]);
         assert_eq!(get("workable").country, ["PH"]);
+        assert!(c.sources.iter().all(|s| s.id != "lokerid"));
+        let id: super::Config = toml::from_str(&super::template(Some("ID"))).unwrap();
+        assert!(id.sources.iter().any(|s| s.id == "lokerid"));
         assert_eq!(super::template(Some("PH")).matches("or a list").count(), 1);
         let many: super::Config = toml::from_str(
             "version = 1\n[[sources]]\nid = \"workable\"\ncountry = [\"PH\", \"ID\"]\n",
