@@ -90,10 +90,12 @@ jobs:
         if: endsWith(matrix.target, '-apple-darwin')
         run: |
           binary="target/${{ matrix.target }}/dist/loker"
-          lipo -archs "$binary"
-          otool -l "$binary" | grep -A4 LC_BUILD_VERSION
-          otool -l "$binary" | grep -q 'minos 11.0'
-          lipo -archs "$binary" | grep -qx "${{ startsWith(matrix.target, 'aarch64') && 'arm64' || 'x86_64' }}"
+          archs="$(lipo -archs "$binary")"
+          build_version="$(otool -l "$binary" | grep -A4 LC_BUILD_VERSION)"
+          echo "$archs"
+          echo "$build_version"
+          echo "$build_version" | grep -q 'minos 11.0'
+          test "$archs" = "${{ startsWith(matrix.target, 'aarch64') && 'arm64' || 'x86_64' }}"
 
       - name: The binary runs
         if: matrix.target != 'x86_64-apple-darwin'
@@ -259,7 +261,10 @@ jobs:
           prerelease: ${{ contains(env.RELEASE_TAG, '-') }}
           fail_on_unmatched_files: true
           files: |
-            release/loker-*.tar.gz
+            release/loker-x86_64-unknown-linux-musl.tar.gz
+            release/loker-aarch64-unknown-linux-musl.tar.gz
+            release/loker-aarch64-apple-darwin.tar.gz
+            release/loker-x86_64-apple-darwin.tar.gz
             release/SHA256SUMS
             release/install.sh
 

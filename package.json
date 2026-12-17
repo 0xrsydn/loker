@@ -24,6 +24,9 @@
     "loker": "scripts/loker.js"
   },
   "files": [
+    "LICENSE-MIT",
+    "LICENSE-APACHE",
+    "NOTICE",
     "scripts/loker.js",
     "scripts/install.js"
   ],

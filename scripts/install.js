@@ -44,17 +44,14 @@ function absoluteCacheRoot() {
   return process.platform === "darwin" ? path.join(home, "Library", "Caches") : path.join(home, ".cache");
 }
 
-function everyBinaryLocation() {
-  const insidePackage = path.join(packageRoot, "bin", nativeBinary);
-  const cacheRoot = absoluteCacheRoot();
-  if (!cacheRoot) {
-    return [insidePackage];
+function currentArch() {
+  if (resolvedArch === null) {
+    resolvedArch = process.platform === "darwin" && process.arch === "x64" && runningUnderRosetta() ? "arm64" : process.arch;
   }
-  const perUser = path.join(cacheRoot, packageName, packageManifest.version, `${process.platform}-${process.arch}`, nativeBinary);
-  return [insidePackage, perUser];
+  return resolvedArch;
 }
 
-const binaryLocations = everyBinaryLocation();
+let resolvedArch = null;
 
 function runningUnderRosetta() {
   try {
@@ -65,12 +62,20 @@ function runningUnderRosetta() {
   }
 }
 
-function currentTriple() {
-  let arch = process.arch;
-  if (process.platform === "darwin" && arch === "x64" && runningUnderRosetta()) {
-    arch = "arm64";
+function everyBinaryLocation() {
+  const insidePackage = path.join(packageRoot, "bin", nativeBinary);
+  const cacheRoot = absoluteCacheRoot();
+  if (!cacheRoot) {
+    return [insidePackage];
   }
-  const key = `${process.platform}/${arch}`;
+  const perUser = path.join(cacheRoot, packageName, packageManifest.version, `${process.platform}-${currentArch()}`, nativeBinary);
+  return [insidePackage, perUser];
+}
+
+const binaryLocations = everyBinaryLocation();
+
+function currentTriple() {
+  const key = `${process.platform}/${currentArch()}`;
   const triple = triples[key];
   if (!triple) {
     throw new Error(`unsupported platform ${key}; supported: ${Object.keys(triples).join(", ")}. Build from source with cargo instead`);
@@ -119,7 +124,13 @@ function request(url, onResponse, redirects = 0) {
       const status = response.statusCode || 0;
       if (status >= 300 && status < 400 && response.headers.location) {
         response.resume();
-        const next = new URL(response.headers.location, parsedUrl);
+        let next;
+        try {
+          next = new URL(response.headers.location, parsedUrl);
+        } catch (error) {
+          reject(new Error(`invalid redirect from ${url}: ${error.message}`));
+          return;
+        }
         if (parsedUrl.protocol === "https:" && next.protocol !== "https:") {
           reject(new Error(`refusing a redirect from https to ${next.protocol} while downloading ${url}`));
           return;
@@ -219,6 +230,28 @@ function tarString(block, start, length) {
   return field.subarray(0, end === -1 ? field.length : end).toString("utf8");
 }
 
+function tarOctal(header, start, length, what) {
+  const text = tarString(header, start, length).trim();
+  if (!/^[0-7]*$/.test(text)) {
+    throw new Error(`the archive is malformed (${what})`);
+  }
+  return text === "" ? 0 : parseInt(text, 8);
+}
+
+function checkTarHeader(header) {
+  const stored = tarOctal(header, 148, 8, "checksum");
+  let sum = 0;
+  for (let i = 0; i < 512; i += 1) {
+    sum += i >= 148 && i < 156 ? 32 : header[i];
+  }
+  if (sum !== stored) {
+    throw new Error("the archive is malformed (header checksum)");
+  }
+  if (header.subarray(257, 262).toString("latin1") !== "ustar") {
+    throw new Error("the archive is not in ustar format");
+  }
+}
+
 function binaryFromTar(tar, matches, description) {
   let offset = 0;
   while (offset + 512 <= tar.length) {
@@ -226,13 +259,20 @@ function binaryFromTar(tar, matches, description) {
     if (header.every((byte) => byte === 0)) {
       break;
     }
+    checkTarHeader(header);
     const prefix = tarString(header, 345, 155);
     const name = (prefix ? `${prefix}/` : "") + tarString(header, 0, 100);
-    const size = parseInt(tarString(header, 124, 12).trim() || "0", 8);
+    const size = tarOctal(header, 124, 12, "size");
     const type = String.fromCharCode(header[156] || 48);
     const body = offset + 512;
-    if (!Number.isFinite(size) || size < 0 || body + size > tar.length) {
-      throw new Error("the archive is truncated or malformed");
+    if (body + size > tar.length) {
+      throw new Error("the archive is truncated");
+    }
+    if (type === "L" || type === "K") {
+      throw new Error("the archive uses GNU long names, which are not supported");
+    }
+    if ((type === "x" || type === "g") && /(^|\n)\d+ (path|size)=/.test(tar.subarray(body, body + size).toString("utf8"))) {
+      throw new Error("the archive uses pax path or size overrides, which are not supported");
     }
     if (type === "0" && matches(name)) {
       return tar.subarray(body, body + size);

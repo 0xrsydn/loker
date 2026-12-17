@@ -60,11 +60,21 @@ fetch() {
             https://*) curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location --retry 3 --output "$2" "$1" ;;
             *) curl --fail --silent --show-error --location --retry 3 --output "$2" "$1" ;;
         esac
-    elif wget -O "$2" "$1" 2>"$2.log"; then
-        rm -f "$2.log"
     else
-        tail -n 3 "$2.log" >&2
-        return 1
+        secure=""
+        case "$1" in
+            https://*)
+                case "$(wget --help 2>&1 || true)" in
+                    *--https-only*) secure="--https-only" ;;
+                esac
+                ;;
+        esac
+        if wget $secure -O "$2" "$1" 2>"$2.log"; then
+            rm -f "$2.log"
+        else
+            cat "$2.log" >&2
+            return 1
+        fi
     fi
 }
 
@@ -203,6 +213,8 @@ main() {
         esac
     done
 
+    require_tools
+
     unexpanded_home='~'
     case "$install_dir" in
         "$unexpanded_home") install_dir="$HOME" ;;
@@ -212,7 +224,6 @@ main() {
     github_url="$(printf '%s' "$github_url" | sed 's:/*$::')"
     [ "$version" != latest ] || version=""
 
-    require_tools
     if [ -z "$target" ]; then
         target="$(detect_target)"
     fi

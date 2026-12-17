@@ -20,8 +20,9 @@ the CLI commands and flags, the MCP tools, the JSON contract in `schema/v1/`
   archives come with build provenance attestations. Check one with
   `gh attestation verify loker-x86_64-unknown-linux-musl.tar.gz --repo 0xrsydn/loker`.
 - `install.sh` and the npm package refuse an archive whose checksum does not
-  match, name a missing `tar` before downloading, and the npm package retries
-  a failed download and runs the binary once before keeping it.
+  match. `install.sh` names a missing `tar` or `gzip` before downloading. The
+  npm package retries a failed download and runs the binary once before
+  keeping it.
 - A tag with a hyphen, such as `v0.1.0-rc.1`, is published as a pre-release
   and is never "latest".
 
