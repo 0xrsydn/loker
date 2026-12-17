@@ -1441,6 +1441,13 @@ fn every_source_is_named_in_the_schema_and_the_help() {
         missing.is_empty(),
         "sources missing from IngestParams.source or `ingest --help`: {missing:?}"
     );
+    let company = ingest["properties"]["company"]["description"]
+        .as_str()
+        .unwrap();
+    assert!(
+        !company.contains("greenhouse:"),
+        "IngestParams.company should apply to any employer board, not hardcode a subset"
+    );
 }
 
 fn help_of(path: &[&str]) -> Option<String> {
@@ -1457,6 +1464,11 @@ fn help_of(path: &[&str]) -> Option<String> {
 #[test]
 fn the_skill_and_the_help_name_what_exists() {
     let discover = help_of(&["discover"]).unwrap().to_lowercase();
+    let verify = help_of(&["verify"]).unwrap().to_lowercase();
+    assert!(
+        verify.contains("adapter invariants") && !discover.contains("adapter invariants"),
+        "`verify --help` lost its description to another command"
+    );
     for ats in loker_core::board::Ats::ALL {
         assert!(
             discover.contains(ats.as_str()),

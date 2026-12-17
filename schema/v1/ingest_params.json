@@ -3,7 +3,7 @@
   "additionalProperties": false,
   "properties": {
     "company": {
-      "description": "Company display name for an employer board (`greenhouse:`/`ashby:`/`lever:`); Ashby and Lever only give the slug.",
+      "description": "Company display name for an employer board. Ashby and Lever only give the slug.",
       "type": [
         "string",
         "null"
