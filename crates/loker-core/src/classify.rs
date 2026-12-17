@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use crate::model::NewJob;
 use crate::role::{self, JobRole, MAX_ROLES, Modifier, Role, RoleMethod};
 
-pub const RULES: u32 = 2;
+pub const RULES: u32 = 3;
 
 pub const QUESTION: u32 = 1;
 
@@ -433,6 +433,9 @@ const TITLE: &[(Role, &[&str])] = &[
             "project lead",
             "program management",
             "project management",
+            "koordinator proyek",
+            "manajer proyek",
+            "manajemen proyek",
         ],
     ),
     (
@@ -504,6 +507,9 @@ const TITLE: &[(Role, &[&str])] = &[
             "director of it",
             "head of it",
             "workplace technology",
+            "teknologi informasi",
+            "staf it",
+            "staff it",
         ],
     ),
     (
@@ -529,6 +535,10 @@ const TITLE: &[(Role, &[&str])] = &[
             "public relations",
             "brand manager",
             "growth",
+            "pemasaran",
+            "media sosial",
+            "hubungan masyarakat",
+            "konten kreator",
         ],
     ),
     (
@@ -546,6 +556,8 @@ const TITLE: &[(Role, &[&str])] = &[
             "partner manager",
             "channel manager",
             "closer",
+            "penjualan",
+            "salesman",
         ],
     ),
     (
@@ -560,6 +572,10 @@ const TITLE: &[(Role, &[&str])] = &[
             "support representative",
             "support associate",
             "call center",
+            "layanan pelanggan",
+            "hubungan pelanggan",
+            "customer relation",
+            "customer relations",
         ],
     ),
     (
@@ -572,6 +588,8 @@ const TITLE: &[(Role, &[&str])] = &[
             "sourcer",
             "interview coordinator",
             "interview coordination",
+            "rekrutmen",
+            "rekruter",
         ],
     ),
     (
@@ -590,6 +608,10 @@ const TITLE: &[(Role, &[&str])] = &[
             "people ops",
             "payroll",
             "learning and development",
+            "hrd",
+            "sdm",
+            "sumber daya manusia",
+            "personalia",
         ],
     ),
     (
@@ -623,6 +645,10 @@ const TITLE: &[(Role, &[&str])] = &[
             "paralegal",
             "contracts manager",
             "law",
+            "hukum",
+            "pengacara",
+            "advokat",
+            "notaris",
         ],
     ),
     (
@@ -646,6 +672,14 @@ const TITLE: &[(Role, &[&str])] = &[
             "trader",
             "trading",
             "internal controls",
+            "akuntansi",
+            "keuangan",
+            "pajak",
+            "perpajakan",
+            "akuntan",
+            "pembukuan",
+            "administrasi keuangan",
+            "admin pajak",
         ],
     ),
     (
@@ -660,6 +694,21 @@ const TITLE: &[(Role, &[&str])] = &[
             "office administrator",
             "data entry",
             "receptionist",
+            "administrasi",
+            "staff admin",
+            "staf admin",
+            "admin kantor",
+            "admin gudang",
+            "admin operasional",
+            "admin dokumen",
+            "admin proyek",
+            "admin logistik",
+            "admin toko",
+            "admin penjualan",
+            "sekretaris",
+            "tata usaha",
+            "asisten pribadi",
+            "resepsionis",
         ],
     ),
     (
@@ -694,6 +743,10 @@ const TITLE: &[(Role, &[&str])] = &[
             "lecturer",
             "curriculum",
             "educator",
+            "guru",
+            "dosen",
+            "pengajar",
+            "tentor",
         ],
     ),
     (
@@ -711,6 +764,13 @@ const TITLE: &[(Role, &[&str])] = &[
             "counselor",
             "telehealth",
             "psychiatrist",
+            "perawat",
+            "bidan",
+            "dokter",
+            "apoteker",
+            "fisioterapis",
+            "gizi",
+            "nutrisi",
         ],
     ),
     (
@@ -727,7 +787,7 @@ const TITLE: &[(Role, &[&str])] = &[
             "coder",
         ],
     ),
-    (Design, &["designer", "design"]),
+    (Design, &["designer", "design", "desain", "desainer"]),
 ];
 
 const NOT_SOFTWARE: &[&str] = &[
@@ -750,7 +810,17 @@ const CATEGORY: &[(Role, &[&str])] = &[
     (Frontend, &["front end programming"]),
     (Fullstack, &["full stack programming"]),
     (Infrastructure, &["devops and sysadmin"]),
-    (CustomerSupport, &["customer service", "customer support"]),
+    (
+        CustomerSupport,
+        &[
+            "customer service",
+            "customer support",
+            "layanan pelanggan",
+            "hubungan pelanggan",
+            "customer relation",
+            "customer relations",
+        ],
+    ),
     (DataEngineering, &["data engineering"]),
     (Data, &["data science", "data", "analytics"]),
     (Ai, &["ai", "artificial intelligence", "machine learning"]),
@@ -768,7 +838,7 @@ const CATEGORY: &[(Role, &[&str])] = &[
         ],
     ),
     (Research, &["research"]),
-    (Design, &["design", "creative"]),
+    (Design, &["design", "creative", "desain", "desainer"]),
     (Product, &["product"]),
     (
         GoToMarket,
@@ -777,6 +847,10 @@ const CATEGORY: &[(Role, &[&str])] = &[
             "marketing sales",
             "go to market",
             "gtm",
+            "penjualan pemasaran",
+            "pemasaran penjualan",
+            "penjualan dan pemasaran",
+            "pemasaran dan penjualan",
         ],
     ),
     (Support, &["support", "customer success"]),
@@ -784,8 +858,81 @@ const CATEGORY: &[(Role, &[&str])] = &[
         Operations,
         &["operations", "management and finance", "business"],
     ),
-    (Education, &["education", "teaching"]),
-    (Healthcare, &["healthcare", "medical", "health"]),
+    (
+        Education,
+        &[
+            "education",
+            "teaching",
+            "pendidikan",
+            "guru",
+            "dosen",
+            "pengajar",
+            "tentor",
+        ],
+    ),
+    (
+        Healthcare,
+        &[
+            "healthcare",
+            "medical",
+            "health",
+            "kesehatan",
+            "medis",
+            "perawat",
+            "bidan",
+            "dokter",
+            "apoteker",
+            "fisioterapis",
+            "gizi",
+            "nutrisi",
+        ],
+    ),
+    (It, &["it", "teknologi informasi"]),
+    (
+        Marketing,
+        &[
+            "pemasaran",
+            "media sosial",
+            "hubungan masyarakat",
+            "konten kreator",
+        ],
+    ),
+    (Sales, &["penjualan", "salesman"]),
+    (Recruiting, &["rekrutmen", "rekruter"]),
+    (People, &["hrd", "sdm", "sumber daya manusia", "personalia"]),
+    (Legal, &["hukum", "pengacara", "advokat", "notaris"]),
+    (
+        Finance,
+        &[
+            "akuntansi",
+            "keuangan",
+            "pajak",
+            "perpajakan",
+            "akuntan",
+            "pembukuan",
+            "akuntansi keuangan",
+            "keuangan akuntansi",
+            "administrasi keuangan",
+            "admin pajak",
+        ],
+    ),
+    (
+        Admin,
+        &[
+            "admin",
+            "administrasi",
+            "staf admin",
+            "sekretaris",
+            "tata usaha",
+            "asisten pribadi",
+            "resepsionis",
+            "administrasi perkantoran",
+        ],
+    ),
+    (
+        ProgramManagement,
+        &["koordinator proyek", "manajer proyek", "manajemen proyek"],
+    ),
 ];
 
 const MODIFIERS: &[(Modifier, &[&str])] = &[
