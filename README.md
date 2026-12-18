@@ -77,7 +77,7 @@ binaries are static, so any distribution works. `--version`, `--dir` and
 them). Or pick another way:
 
 ```sh
-npm install --global loker        # or run it once: npx loker --help
+npm install --global @0xrsydn/loker   # or run it once: npx @0xrsydn/loker --help
 cargo install --locked --git https://github.com/0xrsydn/loker loker   # from source: Rust 1.88+ and a C compiler
 nix profile install github:0xrsydn/loker
 ```

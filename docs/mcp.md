@@ -39,8 +39,8 @@ this shape:
 }
 ```
 
-With Node and no install, `npx -y loker mcp` is the same server: put `npx` as
-the command and `-y`, `loker`, `mcp` as its arguments. The first start
+With Node and no install, `npx -y @0xrsydn/loker mcp` is the same server: put `npx` as
+the command and `-y`, `@0xrsydn/loker`, `mcp` as its arguments. The first start
 downloads the binary, and says so on stderr, never on stdout.
 
 Add `"env": { "LOKER_HOME": "/path/to/home" }` to serve a store other than

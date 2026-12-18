@@ -1,5 +1,5 @@
 {
-  "name": "loker",
+  "name": "@0xrsydn/loker",
   "version": "0.0.2",
   "description": "Self-hosted job aggregator with eligibility-aware search: who can apply from where. CLI and MCP server.",
   "license": "MIT OR Apache-2.0",
@@ -29,5 +29,8 @@
   ],
   "scripts": {
     "postinstall": "node scripts/install.js"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }
