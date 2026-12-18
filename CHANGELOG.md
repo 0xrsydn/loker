@@ -11,6 +11,8 @@ the CLI commands and flags, the MCP tools, the JSON contract in `schema/v1/`
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-18
+
 ### Added
 
 - Release archives carry the licenses: each `loker-<target>.tar.gz` holds the
@@ -40,7 +42,9 @@ the CLI commands and flags, the MCP tools, the JSON contract in `schema/v1/`
 - Install with `curl -fsSL https://github.com/0xrsydn/loker/releases/latest/download/install.sh | sh`.
   The script on `main` is no longer the one to run, so it can change without
   breaking installs of the latest release.
-- The npm package needs Node 18 or newer.
+- The npm package is published as `@0xrsydn/loker` (installing the `loker`
+  binary), includes `LICENSE-MIT`, `LICENSE-APACHE` and `NOTICE`, and needs
+  Node 18 or newer.
 
 ### Fixed
 
@@ -94,6 +98,7 @@ The first release.
 - Installs from a script (`install.sh`), npm, `cargo install` and Nix. Release
   binaries for Linux and macOS, on x64 and arm64, come with a `SHA256SUMS` file.
 
-[Unreleased]: https://github.com/0xrsydn/loker/compare/v0.0.2...HEAD
+[Unreleased]: https://github.com/0xrsydn/loker/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/0xrsydn/loker/compare/v0.0.2...v0.1.0
 [0.0.2]: https://github.com/0xrsydn/loker/compare/v0.0.1...v0.0.2
 [0.0.1]: https://github.com/0xrsydn/loker/releases/tag/v0.0.1
