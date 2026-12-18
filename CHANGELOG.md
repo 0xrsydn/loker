@@ -11,6 +11,8 @@ the CLI commands and flags, the MCP tools, the JSON contract in `schema/v1/`
 
 ## [Unreleased]
 
+## [0.0.2] - 2026-12-18
+
 ### Added
 
 - `lokerid` source for Indonesian job listings from Loker.id (`loker ingest lokerid`),
@@ -26,6 +28,11 @@ the CLI commands and flags, the MCP tools, the JSON contract in `schema/v1/`
   role classifier and seniority parser.
 - Release binaries come with build provenance attestations. Check one with
   `gh attestation verify loker-linux-x64 --repo 0xrsydn/loker`.
+
+### Fixed
+
+- `IngestParams.company` schema description no longer omits Recruitee,
+  SmartRecruiters and Workable boards.
 
 ## [0.0.1] - 2026-12-17
 
@@ -49,5 +56,6 @@ The first release.
 - Installs from a script (`install.sh`), npm, `cargo install` and Nix. Release
   binaries for Linux and macOS, on x64 and arm64, come with a `SHA256SUMS` file.
 
-[Unreleased]: https://github.com/0xrsydn/loker/compare/v0.0.1...HEAD
+[Unreleased]: https://github.com/0xrsydn/loker/compare/v0.0.2...HEAD
+[0.0.2]: https://github.com/0xrsydn/loker/compare/v0.0.1...v0.0.2
 [0.0.1]: https://github.com/0xrsydn/loker/releases/tag/v0.0.1

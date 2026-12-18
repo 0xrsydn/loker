@@ -208,7 +208,7 @@ timer that ingest every 6 hours. See [Configuration](docs/configuration.md).
 
 ## Status
 
-Early: version 0.0.1. The CLI and the MCP server work today. The JSON contract
+Early: version 0.0.2. The CLI and the MCP server work today. The JSON contract
 is versioned (`schema/v1/`) and changes to it stay additive. Until 1.0.0 a
 minor release can break things; [CHANGELOG.md](CHANGELOG.md) says when it does.
 
