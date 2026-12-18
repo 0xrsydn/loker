@@ -365,7 +365,11 @@ pub async fn search_jobs(store: &Store, p: SearchParams) -> Result<SearchResult>
                 "`postedWithinDays` must be at least 1".into(),
             ));
         }
-        Some(n) => Some(Utc::now() - chrono::Duration::days(i64::from(n))),
+        Some(n) => Some(
+            Utc::now()
+                .checked_sub_signed(chrono::Duration::days(i64::from(n)))
+                .ok_or_else(|| Error::Invalid("`postedWithinDays` is too large".into()))?,
+        ),
         None => None,
     };
 
@@ -449,7 +453,7 @@ pub async fn search_jobs(store: &Store, p: SearchParams) -> Result<SearchResult>
         count: jobs.len(),
         total,
         full_matches: full,
-        next_offset: (total > offset + limit).then_some(offset + limit),
+        next_offset: offset.checked_add(limit).filter(|&next| total > next),
         verdicts,
         jobs,
         notice,

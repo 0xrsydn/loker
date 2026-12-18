@@ -11,6 +11,10 @@ the CLI commands and flags, the MCP tools, the JSON contract in `schema/v1/`
 
 ## [Unreleased]
 
+### Fixed
+
+- Search handles very large offsets and rejects out-of-range posting ages instead of crashing.
+
 ## [0.1.0] - 2026-12-18
 
 ### Added
