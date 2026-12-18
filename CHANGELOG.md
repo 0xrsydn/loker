@@ -25,6 +25,9 @@ the CLI commands and flags, the MCP tools, the JSON contract in `schema/v1/`
   keeping it.
 - A tag with a hyphen, such as `v0.1.0-rc.1`, is published as a pre-release
   and is never "latest".
+- The npm package is published automatically after the GitHub release through
+  npm Trusted Publishing (OIDC) with provenance; pre-release tags publish under
+  the `next` dist-tag.
 
 ### Changed
 

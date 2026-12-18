@@ -139,11 +139,12 @@ profile (stripped, thin LTO), which only the release workflow uses.
 1. Rename `## [Unreleased]` in `CHANGELOG.md` to the new version and date, add
    a fresh empty `## [Unreleased]` above it, and fix the two links at the
    bottom.
-2. Set the same version in `Cargo.toml` (`[workspace.package]`) and in
-   `package.json`, and commit. The release workflow fails when the two
-   differ, when the tag names another version, or when `CHANGELOG.md` has no
-   entry for it. A tag with a hyphen, such as `v0.1.0-rc.1`, is published as a
-   pre-release and does not become "latest".
+2. Set the same version in `Cargo.toml` (`[workspace.package]`), `Cargo.lock`,
+   `package.json` and `README.md` (`## Status`), and commit. The release
+   workflow fails when `Cargo.toml` and `package.json` differ, when the tag
+   names another version, or when `CHANGELOG.md` has no entry for it. A tag
+   with a hyphen, such as `v0.1.0-rc.1`, is published as a pre-release and does
+   not become "latest".
 3. Tag that commit and push the tag: `git tag -a v0.1.0 -m 'loker 0.1.0' && git push origin v0.1.0`.
    `.github/workflows/release.yml` builds the four archives, tries the
    installers on them, writes `SHA256SUMS`, and creates the GitHub release
@@ -151,11 +152,32 @@ profile (stripped, thin LTO), which only the release workflow uses.
    The release notes are that version's section of `CHANGELOG.md`. The
    release is created as a draft, gets every file, and is published last, so
    the install script's "latest" never points at a release that is half
-   uploaded. The binaries carry build provenance attestations.
+   uploaded. The archives, `SHA256SUMS`, `install.sh` and unpacked binaries
+   carry build provenance attestations.
    It also builds, without publishing, on a pull request that touches a
    manifest, the installers or the workflow.
-4. When the release has its binaries, run `npm publish` from the repo root.
-   Publish after the release, not before: the package downloads from it.
+4. Once `publish` succeeds, `publish-npm` runs on the `npm` GitHub Actions
+   environment and publishes the npm package through npm Trusted Publishing
+   (GitHub OIDC, no `NPM_TOKEN`), with npm provenance generated automatically.
+   Approve the `npm` environment deployment when prompted. Hyphenated
+   pre-release tags publish under `--tag next` so they never move `latest`.
+
+### One-time npm Trusted Publishing setup
+
+npm Trusted Publishing only attaches to a package that already exists on npm,
+so the first release is bootstrapped once with `npm publish` from a maintainer
+machine. After that:
+
+1. In GitHub repository settings, create an environment named `npm` with
+   required reviewers (and optionally restrict deployment branches/tags to
+   `v*`).
+2. On npmjs.com under the `@0xrsydn/loker` package settings -> **Trusted Publisher**,
+   add GitHub Actions with owner `0xrsydn`, repository `loker`, workflow
+   filename `release.yml`, and environment `npm`.
+3. Under **Publishing access**, select **Require two-factor authentication and
+   disallow tokens** so only OIDC Trusted Publishing can publish new versions.
+   (The workflow omits `registry-url` on `actions/setup-node` so no placeholder
+   `_authToken` is written to `.npmrc`.)
 
 ### Checking a download
 

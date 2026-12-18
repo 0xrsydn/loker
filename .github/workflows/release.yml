@@ -184,7 +184,7 @@ jobs:
         if: matrix.image == ''
         run: |
           npm pack --silent --pack-destination "$RUNNER_TEMP"
-          tarball="$(ls "$RUNNER_TEMP"/loker-*.tgz)"
+          tarball="$(ls "$RUNNER_TEMP"/0xrsydn-loker-*.tgz)"
           mkdir "$RUNNER_TEMP/npm-lazy" "$RUNNER_TEMP/npm-hook"
           (cd "$RUNNER_TEMP/npm-lazy" && npm init -y > /dev/null && HOME="$RUNNER_TEMP/npm-home" npm install --silent --ignore-scripts "$tarball" && HOME="$RUNNER_TEMP/npm-home" ./node_modules/.bin/loker --version)
           (cd "$RUNNER_TEMP/npm-hook" && npm init -y > /dev/null && HOME="$RUNNER_TEMP/npm-home" npm install --silent --foreground-scripts "$tarball" && ./node_modules/.bin/loker --version)
@@ -209,7 +209,7 @@ jobs:
           mkdir "$RUNNER_TEMP/npm-refused"
           cd "$RUNNER_TEMP/npm-refused"
           npm init -y > /dev/null
-          HOME="$RUNNER_TEMP/npm-refused-home" npm install --silent --ignore-scripts "$(ls "$RUNNER_TEMP"/loker-*.tgz)"
+          HOME="$RUNNER_TEMP/npm-refused-home" npm install --silent --ignore-scripts "$(ls "$RUNNER_TEMP"/0xrsydn-loker-*.tgz)"
           if HOME="$RUNNER_TEMP/npm-refused-home" ./node_modules/.bin/loker --version; then
             echo "the npm package accepted an archive that does not match its checksum"
             exit 1
@@ -272,3 +272,28 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false
+
+  publish-npm:
+    name: Publish npm package
+    needs: publish
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: "24"
+          package-manager-cache: false
+
+      - name: Publish to npm
+        run: |
+          case "$RELEASE_TAG" in
+            *-*) npm publish --tag next ;;
+            *) npm publish ;;
+          esac

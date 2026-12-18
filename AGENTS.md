@@ -49,7 +49,7 @@ schema/v1/               JSON Schemas generated from the api types
 contrib/systemd/         unattended ingest service + timer
 install.sh               the `curl | sh` installer: a release archive, checksum-verified, into ~/.local/bin
 package.json, scripts/   the npm package (launcher and installer, no binary inside) plus archive/release helpers
-.github/workflows/       ci.yml (nix flake check) and release.yml (four archives and a release per v* tag)
+.github/workflows/       ci.yml (nix flake check) and release.yml (four archives, a release and npm publish per v* tag)
 eval/search/             manual search-ranking eval (Python, LLM-judged); not in CI
 eval/agent/              manual end-to-end agent eval (Pi + DeepSeek over MCP); not in CI
 eval/role/               manual role-classifier eval against LLM-labelled jobs; not in CI
