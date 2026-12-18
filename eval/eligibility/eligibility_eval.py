@@ -204,12 +204,18 @@ def sample2():
     for db in glob.glob(os.path.join(EVAL, "*", "*.db")):
         if os.path.basename(db) in ("snapshot-h2.db", "snapshot-agg.db", "snapshot-h2-himalayas.db"):
             continue
-        try:
+        with connect(db) as c:
+            cols = {r[1] for r in c.execute("PRAGMA table_info(canonical_jobs)")}
+            if "job" not in cols:
+                for jid, canonical_url, apply_url in c.execute(
+                    "SELECT id, canonical_url, apply_url FROM canonical_jobs"
+                ):
+                    seen_ids.add(jid)
+                    seen_urls.update((canonical_url, apply_url))
+                continue
             for jid, d in jobs_in(db).items():
                 seen_ids.add(jid)
                 seen_urls.update(url(l) for l in d["listings"])
-        except sqlite3.Error:
-            pass
     seen_urls.discard(None)
     new = jobs(DBS["holdout2"])
     old = {j for j, d in new.items() if j in seen_ids or any(url(l) in seen_urls for l in d["listings"])}

@@ -47,7 +47,7 @@ python3 eligibility_eval.py codes [--db PATH] [--top 60]   # codes after a place
 | set | from | jobs |
 |---|---|---|
 | `sample.json` (tuning) | `eval/pay/snapshot.db` (2026-11-19), 28 per source | 196 |
-| `holdout2.json` | `snapshot-h2.db` (aggregators and 21 new employer boards, fetched 2026-11-20 14:30, after the description reader), `snapshot-h2-himalayas.db` (Himalayas pages 1-50) and the jobs of `snapshot-agg.db` no set drew; every job any other snapshot has, by id or URL, left out | 105 |
+| `holdout2.json` | `snapshot-h2.db` (aggregators and 21 new employer boards, fetched 2026-11-20 14:30, after the description reader), `snapshot-h2-himalayas.db` (Himalayas pages 1-50) and the jobs of `snapshot-agg.db` no set drew; jobs in other snapshots were excluded by id or URL, except that old-layout snapshots were skipped | 105 |
 | `holdout.json` | `snapshot-agg.db` (aggregators fetched 2026-11-20, URLs not in the tuning snapshot) and the 36 employer boards of `eval/visa` (`snapshot-boards*.db`), up to 20 per source, 3 per company | 123 |
 
 The tuning snapshot's employer boards are 4 companies (Binance, Palantir,
