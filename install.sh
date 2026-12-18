@@ -279,6 +279,7 @@ main() {
         err "$asset does not run on this machine. If it is the wrong one, choose with --target ($TARGETS).
 If $install_dir is mounted noexec, choose another directory with --dir."
     fi
+    [ ! -d "$install_dir/$BIN_NAME" ] || err "$install_dir/$BIN_NAME is a directory"
     mv -f "$staged" "$install_dir/$BIN_NAME" || err "cannot write $install_dir/$BIN_NAME"
     staged=""
 
