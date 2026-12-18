@@ -11,6 +11,10 @@ the CLI commands and flags, the MCP tools, the JSON contract in `schema/v1/`
 
 ## [Unreleased]
 
+### Fixed
+
+- The installer accepts `--help` and an explicit `--dir` when `HOME` is unset.
+
 ## [0.1.0] - 2026-12-18
 
 ### Added

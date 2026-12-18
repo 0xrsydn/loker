@@ -157,6 +157,10 @@ print_path_hint() {
     esac
 
     say "$install_dir is not on your PATH."
+    if [ -z "${HOME:-}" ]; then
+        say "For this shell:      export PATH=\"$install_dir:\$PATH\""
+        return
+    fi
     case "${SHELL:-}" in
         */fish)
             say "  fish_add_path $install_dir"
@@ -172,7 +176,7 @@ print_path_hint() {
 
 main() {
     version="${LOKER_VERSION:-}"
-    install_dir="${LOKER_INSTALL_DIR:-${XDG_BIN_HOME:-${HOME:?HOME is not set}/.local/bin}}"
+    install_dir="${LOKER_INSTALL_DIR:-${XDG_BIN_HOME:-}}"
     target="${LOKER_TARGET:-}"
     github_url="${LOKER_GITHUB_URL:-https://github.com}"
 
@@ -215,6 +219,9 @@ main() {
 
     require_tools
 
+    if [ -z "$install_dir" ]; then
+        install_dir="${HOME:?HOME is not set}/.local/bin"
+    fi
     unexpanded_home='~'
     case "$install_dir" in
         "$unexpanded_home") install_dir="$HOME" ;;
