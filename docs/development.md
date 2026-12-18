@@ -171,7 +171,7 @@ machine. After that:
 1. In GitHub repository settings, create an environment named `npm` with
    required reviewers (and optionally restrict deployment branches/tags to
    `v*`).
-2. On npmjs.com under the `@0xrsydn/loker` package settings -> **Trusted Publisher**,
+2. On npmjs.com under the `getloker` package settings -> **Trusted Publisher**,
    add GitHub Actions with owner `0xrsydn`, repository `loker`, workflow
    filename `release.yml`, and environment `npm`.
 3. Under **Publishing access**, select **Require two-factor authentication and

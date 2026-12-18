@@ -42,7 +42,7 @@ the CLI commands and flags, the MCP tools, the JSON contract in `schema/v1/`
 - Install with `curl -fsSL https://github.com/0xrsydn/loker/releases/latest/download/install.sh | sh`.
   The script on `main` is no longer the one to run, so it can change without
   breaking installs of the latest release.
-- The npm package is published as `@0xrsydn/loker` (installing the `loker`
+- The npm package is published as `getloker` (installing the `loker`
   binary), includes `LICENSE-MIT`, `LICENSE-APACHE` and `NOTICE`, and needs
   Node 18 or newer.
 

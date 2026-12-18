@@ -184,7 +184,7 @@ jobs:
         if: matrix.image == ''
         run: |
           npm pack --silent --pack-destination "$RUNNER_TEMP"
-          tarball="$(ls "$RUNNER_TEMP"/0xrsydn-loker-*.tgz)"
+          tarball="$(ls "$RUNNER_TEMP"/getloker-*.tgz)"
           mkdir "$RUNNER_TEMP/npm-lazy" "$RUNNER_TEMP/npm-hook"
           (cd "$RUNNER_TEMP/npm-lazy" && npm init -y > /dev/null && HOME="$RUNNER_TEMP/npm-home" npm install --silent --ignore-scripts "$tarball" && HOME="$RUNNER_TEMP/npm-home" ./node_modules/.bin/loker --version)
           (cd "$RUNNER_TEMP/npm-hook" && npm init -y > /dev/null && HOME="$RUNNER_TEMP/npm-home" npm install --silent --foreground-scripts "$tarball" && ./node_modules/.bin/loker --version)
@@ -209,7 +209,7 @@ jobs:
           mkdir "$RUNNER_TEMP/npm-refused"
           cd "$RUNNER_TEMP/npm-refused"
           npm init -y > /dev/null
-          HOME="$RUNNER_TEMP/npm-refused-home" npm install --silent --ignore-scripts "$(ls "$RUNNER_TEMP"/0xrsydn-loker-*.tgz)"
+          HOME="$RUNNER_TEMP/npm-refused-home" npm install --silent --ignore-scripts "$(ls "$RUNNER_TEMP"/getloker-*.tgz)"
           if HOME="$RUNNER_TEMP/npm-refused-home" ./node_modules/.bin/loker --version; then
             echo "the npm package accepted an archive that does not match its checksum"
             exit 1
