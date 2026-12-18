@@ -470,6 +470,15 @@ async fn posted_within_keeps_recent_jobs_and_drops_undated_ones() {
         ["Engineer new", "Engineer old"]
     );
     assert!(titles(Some(0)).await.is_err());
+    assert!(titles(Some(u32::MAX)).await.is_err());
+}
+
+#[tokio::test]
+async fn largest_offset_returns_an_empty_page() {
+    let s = store("large-offset").await;
+    let r = search_jobs(&s, params(20, Some(u32::MAX))).await.unwrap();
+    assert_eq!(r.count, 0);
+    assert_eq!(r.next_offset, None);
 }
 
 #[tokio::test]
