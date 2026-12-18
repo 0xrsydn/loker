@@ -11,6 +11,11 @@ the CLI commands and flags, the MCP tools, the JSON contract in `schema/v1/`
 
 ## [Unreleased]
 
+### Fixed
+
+- Installer PATH instructions now quote custom directories, use absolute paths
+  for relative destinations and respect zsh's `ZDOTDIR`.
+
 ## [0.1.0] - 2026-12-18
 
 ### Added

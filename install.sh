@@ -152,6 +152,10 @@ normalize_target() {
 }
 
 print_path_hint() {
+    case "$install_dir" in
+        /*) ;;
+        *) install_dir="$(CDPATH= cd "./$install_dir" && pwd)" ;;
+    esac
     case ":$PATH:" in
         *":$install_dir:"*) return ;;
     esac
@@ -159,14 +163,16 @@ print_path_hint() {
     say "$install_dir is not on your PATH."
     case "${SHELL:-}" in
         */fish)
-            say "  fish_add_path $install_dir"
+            quoted_dir="$(printf '%s' "$install_dir" | sed "s/\\\\/\\\\\\\\/g; s/'/\\\\'/g")"
+            say "  fish_add_path '$quoted_dir'"
             return
             ;;
-        */zsh) profile="$HOME/.zshrc" ;;
+        */zsh) profile="${ZDOTDIR-$HOME}/.zshrc" ;;
         */bash) profile="$HOME/.bashrc" ;;
         *) profile="$HOME/.profile" ;;
     esac
-    say "For this shell:      export PATH=\"$install_dir:\$PATH\""
+    quoted_dir="$(printf '%s' "$install_dir" | sed "s/'/'\\\\''/g")"
+    say "For this shell:      export PATH='$quoted_dir':\"\$PATH\""
     say "For every new shell: add that line to $profile"
 }
 
