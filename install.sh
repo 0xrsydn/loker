@@ -152,10 +152,6 @@ normalize_target() {
 }
 
 print_path_hint() {
-    case "$install_dir" in
-        /*) ;;
-        *) install_dir="$(CDPATH='' cd "./$install_dir" && pwd)" ;;
-    esac
     case ":$PATH:" in
         *":$install_dir:"*) return ;;
     esac
@@ -164,7 +160,7 @@ print_path_hint() {
     profile=""
     case "${SHELL:-}" in
         */fish)
-            quoted_dir="$(printf '%s' "$install_dir" | sed "s/\\\\/\\\\\\\\/g; s/'/\\\\'/g")"
+            quoted_dir="$(printf '%s\n' "$install_dir" | sed "s/\\\\/\\\\\\\\/g; s/'/\\\\'/g")"
             say "  fish_add_path '$quoted_dir'"
             return
             ;;
@@ -178,7 +174,7 @@ print_path_hint() {
         */bash) [ -z "${HOME:-}" ] || profile="$HOME/.bashrc" ;;
         *) [ -z "${HOME:-}" ] || profile="$HOME/.profile" ;;
     esac
-    quoted_dir="$(printf '%s' "$install_dir" | sed "s/'/'\\\\''/g")"
+    quoted_dir="$(printf '%s\n' "$install_dir" | sed "s/'/'\\\\''/g")"
     say "For this shell:      export PATH='$quoted_dir':\"\$PATH\""
     [ -z "$profile" ] || say "For every new shell: add that line to $profile"
 }
@@ -240,10 +236,11 @@ main() {
     unexpanded_home='~'
     case "$install_dir" in
         "$unexpanded_home") install_dir="${HOME:?HOME is not set}" ;;
-        "$unexpanded_home"/*) install_dir="${HOME:?HOME is not set}$(printf '%s' "$install_dir" | cut -c 2-)" ;;
+        "$unexpanded_home"/*) install_dir="${HOME:?HOME is not set}${install_dir#"$unexpanded_home"}" ;;
     esac
-    install_dir="$(printf '%s' "$install_dir" | sed 's:\(.\)/*$:\1:')"
-    github_url="$(printf '%s' "$github_url" | sed 's:/*$::')"
+    install_dir="$(printf '%s\n' "$install_dir" | sed 's:\(.\)/*$:\1:')"
+    github_url="$(printf '%s\n' "$github_url" | sed 's:/*$::')"
+    [ ! -d "$install_dir/$BIN_NAME" ] || err "$install_dir/$BIN_NAME is a directory"
     [ "$version" != latest ] || version=""
 
     if [ -z "$target" ]; then
@@ -293,6 +290,10 @@ main() {
     [ -f "$tmp_dir/unpacked/$stem/$BIN_NAME" ] || err "$asset has no $stem/$BIN_NAME"
 
     mkdir -p "$install_dir" || err "cannot create $install_dir"
+    case "$install_dir" in
+        /*) install_dir="$(CDPATH='' cd -- "$install_dir" && pwd)" ;;
+        *) install_dir="$(CDPATH='' cd -- "./$install_dir" && pwd)" ;;
+    esac
     staged="$install_dir/.$BIN_NAME.tmp.$$"
     if ! { cp "$tmp_dir/unpacked/$stem/$BIN_NAME" "$staged" && chmod 0755 "$staged"; }; then
         err "cannot write to $install_dir (choose another directory with --dir)"

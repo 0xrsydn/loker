@@ -469,7 +469,12 @@ async fn posted_within_keeps_recent_jobs_and_drops_undated_ones() {
         titles(Some(730)).await.unwrap(),
         ["Engineer new", "Engineer old"]
     );
+    assert_eq!(
+        titles(Some(36_500)).await.unwrap(),
+        ["Engineer new", "Engineer old"]
+    );
     assert!(titles(Some(0)).await.is_err());
+    assert!(titles(Some(3_000_000)).await.is_err());
     assert!(titles(Some(u32::MAX)).await.is_err());
 }
 
@@ -491,10 +496,19 @@ async fn largest_offset_returns_an_empty_page() {
         })
         .collect();
     ingest(&s, "jobicy", &jobs).await;
-    let r = search_jobs(&s, params(20, Some(u32::MAX))).await.unwrap();
-    assert_eq!(r.total, 25);
-    assert_eq!(r.count, 0);
-    assert_eq!(r.next_offset, None);
+    for p in [
+        params(20, Some(u32::MAX)),
+        SearchParams {
+            limit: Some(20),
+            offset: Some(u32::MAX),
+            ..Default::default()
+        },
+    ] {
+        let r = search_jobs(&s, p).await.unwrap();
+        assert_eq!(r.total, 25);
+        assert_eq!(r.count, 0);
+        assert_eq!(r.next_offset, None);
+    }
 }
 
 #[tokio::test]

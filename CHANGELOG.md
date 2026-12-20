@@ -19,9 +19,10 @@ the CLI commands and flags, the MCP tools, the JSON contract in `schema/v1/`
   of crashing.
 - The installer reports an error when the destination `loker` is a directory
   instead of reporting a successful install.
-- Installer PATH instructions quote custom directories, use absolute paths for
+- Installer PATH instructions quote directories, use absolute paths for
   relative destinations and respect zsh's `ZDOTDIR`.
-- The installer accepts `--help` and an explicit `--dir` when `HOME` is unset.
+- The installer accepts `--help` and an explicit install directory when `HOME`
+  is unset.
 
 ## [0.1.0] - 2026-12-18
 

@@ -5,7 +5,7 @@ use std::fmt;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, Datelike, Utc};
 
 use crate::board::BoardStatus;
 use crate::country;
@@ -368,6 +368,7 @@ pub async fn search_jobs(store: &Store, p: SearchParams) -> Result<SearchResult>
         Some(n) => Some(
             Utc::now()
                 .checked_sub_signed(chrono::Duration::days(i64::from(n)))
+                .filter(|t| t.year() >= 1)
                 .ok_or_else(|| Error::Invalid("`postedWithinDays` is too large".into()))?,
         ),
         None => None,

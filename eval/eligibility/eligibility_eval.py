@@ -200,24 +200,20 @@ def snapshot_urls(db):
     c = connect(db)
     try:
         cols = {r[1] for r in c.execute("PRAGMA table_info(canonical_jobs)")}
-        if "job" not in cols:
-            ids, urls = set(), set()
-            for jid, canonical_url, apply_url in c.execute(
-                "SELECT id, canonical_url, apply_url FROM canonical_jobs"
-            ):
-                ids.add(jid)
-                urls.update((canonical_url, apply_url))
-            urls.discard(None)
-            return ids, urls
-        ids, urls = set(), set()
-        for jid, canonical_url, apply_url in c.execute(
+        sql = (
             "SELECT id, json_extract(job, '$.canonicalUrl'), json_extract(job, '$.applyUrl') FROM canonical_jobs"
-        ):
+            if "job" in cols
+            else "SELECT id, canonical_url, apply_url FROM canonical_jobs"
+        )
+        ids, urls = set(), set()
+        for jid, canonical_url, apply_url in c.execute(sql):
             ids.add(jid)
             urls.update((canonical_url, apply_url))
-        for (raw,) in c.execute("SELECT raw_data FROM source_jobs"):
-            urls.add(url({"raw": json.loads(raw)}))
-        urls.discard(None)
+        tables = {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+        if "source_jobs" in tables:
+            for (raw,) in c.execute("SELECT raw_data FROM source_jobs WHERE raw_data IS NOT NULL"):
+                urls.add(url({"raw": json.loads(raw)}))
+        urls -= {None, ""}
         return ids, urls
     finally:
         c.close()
@@ -248,7 +244,7 @@ def sample2():
     old = {
         j
         for j, d in new.items()
-        if j in seen_ids or (new_urls[j] | {url(l) for l in d["listings"]}) & seen_urls
+        if j in seen_ids or (new_urls[j] | {u for l in d["listings"] if (u := url(l))}) & seen_urls
     }
     old |= set(set_ids("sample")) | set(set_ids("holdout"))
     print(f"holdout2 ({len(old)} of {len(new)} jobs left out as already in a snapshot):")
