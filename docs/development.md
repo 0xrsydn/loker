@@ -107,7 +107,8 @@ profile (stripped, thin LTO), which only the release workflow uses.
 
 - `install.sh` downloads the archive for the machine from a GitHub release,
   checks it against the release's `SHA256SUMS`, unpacks it, runs the binary
-  once, and moves it into `~/.local/bin`. It needs `tar` and `gzip`, and
+  once, and moves it into `~/.local/bin`. It reports an error if the destination
+  `loker` is a directory. It needs `tar` and `gzip`, and
   names any missing tool before it downloads anything. It never prompts,
   because a script read from a pipe has no terminal to ask on: it detects the
   machine, and `--version`, `--dir` and `--target` (or their environment
@@ -119,7 +120,9 @@ profile (stripped, thin LTO), which only the release workflow uses.
   always matches the archives it installs. `LOKER_GITHUB_URL` points it at a
   mirror, or at a local server to try it, which is how the release workflow's
   `installer` job runs it on Ubuntu (x64 and arm64), macOS, Alpine (x64 and
-  arm64) and Amazon Linux 2 before anything is published.
+  arm64) and Amazon Linux 2 before anything is published. The PATH hint uses
+  an absolute directory so it works from any working directory. For zsh it
+  points to `$ZDOTDIR/.zshrc` when `ZDOTDIR` is set.
 - The npm package (`package.json`, `scripts/`) holds no binary. Its
   `postinstall` (`scripts/install.js`) downloads the archive for the
   package's own version, checks it the same way, and reads the binary out of
