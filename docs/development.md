@@ -119,7 +119,9 @@ profile (stripped, thin LTO), which only the release workflow uses.
   always matches the archives it installs. `LOKER_GITHUB_URL` points it at a
   mirror, or at a local server to try it, which is how the release workflow's
   `installer` job runs it on Ubuntu (x64 and arm64), macOS, Alpine (x64 and
-  arm64) and Amazon Linux 2 before anything is published.
+  arm64) and Amazon Linux 2 before anything is published. The PATH hint uses
+  an absolute directory so it works from any working directory. For zsh it
+  points to `$ZDOTDIR/.zshrc` when `ZDOTDIR` is set.
 - The npm package (`package.json`, `scripts/`) holds no binary. Its
   `postinstall` (`scripts/install.js`) downloads the archive for the
   package's own version, checks it the same way, and reads the binary out of
