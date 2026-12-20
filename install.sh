@@ -161,23 +161,26 @@ print_path_hint() {
     esac
 
     say "$install_dir is not on your PATH."
-    if [ -z "${HOME:-}" ]; then
-        say "For this shell:      export PATH=\"$install_dir:\$PATH\""
-        return
-    fi
+    profile=""
     case "${SHELL:-}" in
         */fish)
             quoted_dir="$(printf '%s' "$install_dir" | sed "s/\\\\/\\\\\\\\/g; s/'/\\\\'/g")"
             say "  fish_add_path '$quoted_dir'"
             return
             ;;
-        */zsh) profile="${ZDOTDIR:-$HOME}/.zshrc" ;;
-        */bash) profile="$HOME/.bashrc" ;;
-        *) profile="$HOME/.profile" ;;
+        */zsh)
+            if [ -n "${ZDOTDIR:-}" ]; then
+                profile="$ZDOTDIR/.zshrc"
+            elif [ -n "${HOME:-}" ]; then
+                profile="$HOME/.zshrc"
+            fi
+            ;;
+        */bash) [ -z "${HOME:-}" ] || profile="$HOME/.bashrc" ;;
+        *) [ -z "${HOME:-}" ] || profile="$HOME/.profile" ;;
     esac
     quoted_dir="$(printf '%s' "$install_dir" | sed "s/'/'\\\\''/g")"
     say "For this shell:      export PATH='$quoted_dir':\"\$PATH\""
-    say "For every new shell: add that line to $profile"
+    [ -z "$profile" ] || say "For every new shell: add that line to $profile"
 }
 
 main() {
