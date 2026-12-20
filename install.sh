@@ -177,6 +177,7 @@ print_path_hint() {
 main() {
     version="${LOKER_VERSION:-}"
     install_dir="${LOKER_INSTALL_DIR:-${XDG_BIN_HOME:-}}"
+    dir_set=0
     target="${LOKER_TARGET:-}"
     github_url="${LOKER_GITHUB_URL:-https://github.com}"
 
@@ -188,6 +189,7 @@ main() {
                 ;;
             --dir=*)
                 install_dir="${1#--dir=}"
+                dir_set=1
                 shift
                 ;;
             --target=*)
@@ -202,6 +204,7 @@ main() {
             --dir)
                 [ "${2+given}" = given ] || err "--dir needs a value"
                 install_dir="$2"
+                dir_set=1
                 shift 2
                 ;;
             --target)
@@ -219,13 +222,16 @@ main() {
 
     require_tools
 
+    if [ "$dir_set" = 1 ] && [ -z "$install_dir" ]; then
+        err "--dir cannot be empty"
+    fi
     if [ -z "$install_dir" ]; then
         install_dir="${HOME:?HOME is not set}/.local/bin"
     fi
     unexpanded_home='~'
     case "$install_dir" in
-        "$unexpanded_home") install_dir="$HOME" ;;
-        "$unexpanded_home"/*) install_dir="$HOME$(printf '%s' "$install_dir" | cut -c 2-)" ;;
+        "$unexpanded_home") install_dir="${HOME:?HOME is not set}" ;;
+        "$unexpanded_home"/*) install_dir="${HOME:?HOME is not set}$(printf '%s' "$install_dir" | cut -c 2-)" ;;
     esac
     install_dir="$(printf '%s' "$install_dir" | sed 's:\(.\)/*$:\1:')"
     github_url="$(printf '%s' "$github_url" | sed 's:/*$::')"
