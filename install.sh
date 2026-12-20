@@ -154,7 +154,7 @@ normalize_target() {
 print_path_hint() {
     case "$install_dir" in
         /*) ;;
-        *) install_dir="$(CDPATH= cd "./$install_dir" && pwd)" ;;
+        *) install_dir="$(CDPATH='' cd "./$install_dir" && pwd)" ;;
     esac
     case ":$PATH:" in
         *":$install_dir:"*) return ;;
@@ -167,7 +167,7 @@ print_path_hint() {
             say "  fish_add_path '$quoted_dir'"
             return
             ;;
-        */zsh) profile="${ZDOTDIR-$HOME}/.zshrc" ;;
+        */zsh) profile="${ZDOTDIR:-$HOME}/.zshrc" ;;
         */bash) profile="$HOME/.bashrc" ;;
         *) profile="$HOME/.profile" ;;
     esac

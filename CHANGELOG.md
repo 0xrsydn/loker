@@ -11,10 +11,17 @@ the CLI commands and flags, the MCP tools, the JSON contract in `schema/v1/`
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-20
+
 ### Fixed
 
-- Installer PATH instructions now quote custom directories, use absolute paths
-  for relative destinations and respect zsh's `ZDOTDIR`.
+- Search handles very large offsets and rejects out-of-range posting ages instead
+  of crashing.
+- The installer reports an error when the destination `loker` is a directory
+  instead of reporting a successful install.
+- Installer PATH instructions quote custom directories, use absolute paths for
+  relative destinations and respect zsh's `ZDOTDIR`.
+- The installer accepts `--help` and an explicit `--dir` when `HOME` is unset.
 
 ## [0.1.0] - 2026-12-18
 
@@ -103,7 +110,8 @@ The first release.
 - Installs from a script (`install.sh`), npm, `cargo install` and Nix. Release
   binaries for Linux and macOS, on x64 and arm64, come with a `SHA256SUMS` file.
 
-[Unreleased]: https://github.com/0xrsydn/loker/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/0xrsydn/loker/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/0xrsydn/loker/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/0xrsydn/loker/compare/v0.0.2...v0.1.0
 [0.0.2]: https://github.com/0xrsydn/loker/compare/v0.0.1...v0.0.2
 [0.0.1]: https://github.com/0xrsydn/loker/releases/tag/v0.0.1
