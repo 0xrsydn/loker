@@ -48,6 +48,9 @@ loker get j_6b78581675                          # full details for ids from a se
 loker get j_6b78581675 --country ID --accept-onsite "Jakarta Selatan"   # with the same viewer verdict
 ```
 
+An offset beyond the results returns an empty page. Posting ages too large to
+represent as a date are rejected.
+
 A result names the job, the verdict for you with its reason, and the link:
 
 ```
