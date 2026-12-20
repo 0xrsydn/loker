@@ -161,24 +161,32 @@ print_path_hint() {
     esac
 
     say "$install_dir is not on your PATH."
+    profile=""
     case "${SHELL:-}" in
         */fish)
             quoted_dir="$(printf '%s' "$install_dir" | sed "s/\\\\/\\\\\\\\/g; s/'/\\\\'/g")"
             say "  fish_add_path '$quoted_dir'"
             return
             ;;
-        */zsh) profile="${ZDOTDIR:-$HOME}/.zshrc" ;;
-        */bash) profile="$HOME/.bashrc" ;;
-        *) profile="$HOME/.profile" ;;
+        */zsh)
+            if [ -n "${ZDOTDIR:-}" ]; then
+                profile="$ZDOTDIR/.zshrc"
+            elif [ -n "${HOME:-}" ]; then
+                profile="$HOME/.zshrc"
+            fi
+            ;;
+        */bash) [ -z "${HOME:-}" ] || profile="$HOME/.bashrc" ;;
+        *) [ -z "${HOME:-}" ] || profile="$HOME/.profile" ;;
     esac
     quoted_dir="$(printf '%s' "$install_dir" | sed "s/'/'\\\\''/g")"
     say "For this shell:      export PATH='$quoted_dir':\"\$PATH\""
-    say "For every new shell: add that line to $profile"
+    [ -z "$profile" ] || say "For every new shell: add that line to $profile"
 }
 
 main() {
     version="${LOKER_VERSION:-}"
-    install_dir="${LOKER_INSTALL_DIR:-${XDG_BIN_HOME:-${HOME:?HOME is not set}/.local/bin}}"
+    install_dir="${LOKER_INSTALL_DIR:-${XDG_BIN_HOME:-}}"
+    dir_set=0
     target="${LOKER_TARGET:-}"
     github_url="${LOKER_GITHUB_URL:-https://github.com}"
 
@@ -190,6 +198,7 @@ main() {
                 ;;
             --dir=*)
                 install_dir="${1#--dir=}"
+                dir_set=1
                 shift
                 ;;
             --target=*)
@@ -204,6 +213,7 @@ main() {
             --dir)
                 [ "${2+given}" = given ] || err "--dir needs a value"
                 install_dir="$2"
+                dir_set=1
                 shift 2
                 ;;
             --target)
@@ -221,10 +231,16 @@ main() {
 
     require_tools
 
+    if [ "$dir_set" = 1 ] && [ -z "$install_dir" ]; then
+        err "--dir cannot be empty"
+    fi
+    if [ -z "$install_dir" ]; then
+        install_dir="${HOME:?HOME is not set}/.local/bin"
+    fi
     unexpanded_home='~'
     case "$install_dir" in
-        "$unexpanded_home") install_dir="$HOME" ;;
-        "$unexpanded_home"/*) install_dir="$HOME$(printf '%s' "$install_dir" | cut -c 2-)" ;;
+        "$unexpanded_home") install_dir="${HOME:?HOME is not set}" ;;
+        "$unexpanded_home"/*) install_dir="${HOME:?HOME is not set}$(printf '%s' "$install_dir" | cut -c 2-)" ;;
     esac
     install_dir="$(printf '%s' "$install_dir" | sed 's:\(.\)/*$:\1:')"
     github_url="$(printf '%s' "$github_url" | sed 's:/*$::')"

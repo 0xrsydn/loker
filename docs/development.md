@@ -112,7 +112,8 @@ profile (stripped, thin LTO), which only the release workflow uses.
   names any missing tool before it downloads anything. It never prompts,
   because a script read from a pipe has no terminal to ask on: it detects the
   machine, and `--version`, `--dir` and `--target` (or their environment
-  variables) override each choice. `sh install.sh --help` lists them. The
+  variables) override each choice. `sh install.sh --help` lists them. An
+  explicit install directory works without `HOME` set. The
   binary is run from the install directory, not from the temporary one, so a
   `/tmp` mounted `noexec` does not fail the install. Fetch it from the
   release (`releases/latest/download/install.sh`), not from `main`, so it
