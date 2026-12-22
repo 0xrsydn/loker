@@ -172,3 +172,39 @@ fn we_work_remotely_keeps_the_logo_in_its_description() {
         Some("![](https://we-work-remotely.imgix.net/logos/1/logo.gif?w=50\\&h=50)\n\nBuild.")
     );
 }
+
+#[test]
+fn recruitee_prefers_created_at_over_published_at() {
+    let cases = [
+        (
+            Some("2026-09-01 08:30:00 UTC"),
+            Some("2026-09-25 10:00:00 UTC"),
+            Some("2026-09-01T08:30:00+00:00"),
+        ),
+        (
+            Some(""),
+            Some("2026-09-25 10:00:00 UTC"),
+            Some("2026-09-25T10:00:00+00:00"),
+        ),
+        (
+            None,
+            Some("2026-09-25 10:00:00 UTC"),
+            Some("2026-09-25T10:00:00+00:00"),
+        ),
+    ];
+    for (created_at, published_at, want) in cases {
+        let raw = serde_json::json!({
+            "id": 42,
+            "title": "Backend Engineer",
+            "company_name": "Acme",
+            "created_at": created_at,
+            "published_at": published_at
+        });
+        let job = loker_sources::recruitee::transform("recruitee:acme", "acme", raw).unwrap();
+        assert_eq!(
+            job.posted_at.map(|t| t.to_rfc3339()).as_deref(),
+            want,
+            "created_at={created_at:?}, published_at={published_at:?}"
+        );
+    }
+}

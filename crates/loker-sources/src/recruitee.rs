@@ -144,10 +144,10 @@ pub fn transform(source_id: &str, board: &str, raw: Value) -> anyhow::Result<New
         tech_tags: Vec::new(),
         description_md,
         posted_at: item
-            .published_at
+            .created_at
             .as_deref()
-            .or(item.created_at.as_deref())
-            .and_then(timestamp),
+            .and_then(timestamp)
+            .or_else(|| item.published_at.as_deref().and_then(timestamp)),
         expires_at: item.close_at.as_deref().and_then(timestamp),
         visa: None,
         experience: None,

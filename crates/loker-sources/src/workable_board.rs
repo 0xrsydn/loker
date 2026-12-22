@@ -260,10 +260,10 @@ pub fn transform(source_id: &str, account: &str, raw: Value) -> anyhow::Result<N
         tech_tags: Vec::new(),
         description_md,
         posted_at: item
-            .published_on
+            .created_at
             .as_deref()
-            .or(item.created_at.as_deref())
-            .and_then(date),
+            .and_then(date)
+            .or_else(|| item.published_on.as_deref().and_then(date)),
         expires_at: None,
         visa: None,
         experience: None,

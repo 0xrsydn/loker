@@ -76,11 +76,7 @@ const LAST_RUNS: &str = "SELECT r.* FROM ingestion_runs r
      JOIN (SELECT max(id) AS id FROM ingestion_runs GROUP BY source_id) m ON m.id = r.id
      ORDER BY r.source_id";
 
-const LISTING_OF_ID: &str = "SELECT canonical_job_id, content_hash, company_key, title_key, status
-     FROM source_jobs WHERE source_id = ? AND source_job_id = ?";
-
-const DATED_LISTING_OF_ID: &str =
-    "SELECT canonical_job_id, content_hash, company_key, title_key, status,
+const LISTING_OF_ID: &str = "SELECT canonical_job_id, content_hash, company_key, title_key, status,
             json_extract(job, '$.postedAt') AS posted_at
      FROM source_jobs WHERE source_id = ? AND source_job_id = ?";
 
@@ -723,22 +719,21 @@ impl Store {
                 job.company_logo = None;
             }
             let key = (company_key(&job.company), title_key(&job.title));
-            let existing = sqlx::query(if source.dated_by_age {
-                DATED_LISTING_OF_ID
-            } else {
-                LISTING_OF_ID
-            })
-            .bind(&source.id)
-            .bind(&job.source_job_id)
-            .fetch_optional(&mut *tx)
-            .await?;
-            if source.dated_by_age
-                && let Some(stored) = existing
-                    .as_ref()
-                    .and_then(|row| row.get::<Option<String>, _>("posted_at"))
-                    .and_then(|t| DateTime::parse_from_rfc3339(&t).ok())
+            let existing = sqlx::query(LISTING_OF_ID)
+                .bind(&source.id)
+                .bind(&job.source_job_id)
+                .fetch_optional(&mut *tx)
+                .await?;
+            if let Some(stored) = existing
+                .as_ref()
+                .and_then(|row| row.get::<Option<String>, _>("posted_at"))
+                .and_then(|t| DateTime::parse_from_rfc3339(&t).ok())
+                .map(|t| t.with_timezone(&Utc))
             {
-                job.posted_at = Some(stored.with_timezone(&Utc));
+                job.posted_at = Some(match job.posted_at {
+                    Some(incoming) if !source.dated_by_age => stored.min(incoming),
+                    _ => stored,
+                });
             }
             let json = serde_json::to_string(&job)?;
             let hash = content_hash(&[&json]);
@@ -2287,10 +2282,6 @@ mod plans {
             (REPOINT_MERGES, "merged_jobs_into (into_id=?)"),
             (
                 LISTING_OF_ID,
-                "sqlite_autoindex_source_jobs_1 (source_id=? AND source_job_id=?)",
-            ),
-            (
-                DATED_LISTING_OF_ID,
                 "sqlite_autoindex_source_jobs_1 (source_id=? AND source_job_id=?)",
             ),
         ] {

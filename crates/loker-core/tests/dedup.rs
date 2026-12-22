@@ -224,6 +224,51 @@ fn places_beat_worldwide_in_a_merge() {
     );
 }
 
+#[test]
+fn gone_listing_still_supplies_the_earliest_posted_at() {
+    use common::days;
+    use loker_core::dedup::{Linked, resolve};
+    use loker_core::model::SourceKind;
+
+    let mut gone = job(
+        "greenhouse:acme",
+        "g1",
+        "Acme",
+        "Dev",
+        Scope::Worldwide,
+        0.9,
+    );
+    gone.posted_at = Some(days(1));
+    let mut live_later = job("weworkremotely", "w1", "Acme", "Dev", Scope::Worldwide, 0.8);
+    live_later.posted_at = Some(days(8));
+    let live_undated = job("jobicy", "j1", "Acme", "Dev", Scope::Worldwide, 0.8);
+
+    let mk = |kind: SourceKind, j: loker_core::model::NewJob, live: bool| Linked {
+        kind,
+        source_id: j.source_id.clone(),
+        source_job_id: j.source_job_id.clone(),
+        job: Some(j),
+        live,
+    };
+
+    let r = resolve(vec![
+        mk(SourceKind::Employer, gone.clone(), false),
+        mk(SourceKind::Aggregator, live_later, true),
+    ])
+    .unwrap();
+    assert!(r.active);
+    assert_eq!(r.job.source_id, "weworkremotely");
+    assert_eq!(r.job.posted_at, Some(days(1)));
+
+    let r_undated = resolve(vec![
+        mk(SourceKind::Employer, gone, false),
+        mk(SourceKind::Aggregator, live_undated, true),
+    ])
+    .unwrap();
+    assert!(r_undated.active);
+    assert_eq!(r_undated.job.posted_at, Some(days(1)));
+}
+
 #[tokio::test]
 async fn jobs_merged_by_older_rules_are_merged_again_on_open() {
     let s = store("remerge").await;

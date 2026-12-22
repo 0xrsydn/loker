@@ -145,7 +145,9 @@ job's id. The merged job takes identity and text from employer boards first,
 then by source id; eligibility from a source that names places if any does
 (the narrower statement), then the most confident; pay from the first source
 that states base pay; visa, experience and the company logo from the first
-that states them. Categories are the union of every listing's, since each is evidence of what
+that states them; and `posted_at` as the earliest posting date across all
+linked listings, including gone ones, so losing an earlier source never moves
+a job's posting date later. Categories are the union of every listing's, since each is evidence of what
 the job is. An ingest rebuilds a job only when one of its listings changes,
 so each row also carries `merge_stamp`, a hash of `dedup.rs`
 (`dedup::STAMP`); when the store opens, rows merged under another stamp are
@@ -260,7 +262,10 @@ longer has it (`absent`), its source's expiry passes (`expired`), or nobody has
 seen it for 30 days (`stale`), and goes `live` again when seen. A job is active
 exactly while one of its listings is live. A complete fetch's ids come from
 its raw items, so an item that fails to transform still counts as present;
-if any item has no id, the fetch closes nothing.
+if any item has no id, the fetch closes nothing. On re-ingest, every listing
+keeps the earliest `posted_at` ever seen for it (`min(stored, incoming)`, or
+the stored date unchanged for `dated_by_age` sources), so an upstream date bump
+alone never advances `posted_at`, changes `content_hash`, or rebuilds the job.
 
 **Seniority.** A derived column, so every stored job has it without a
 re-fetch: level words in the title first, else the level
@@ -453,7 +458,8 @@ Combinator's 429.
   viewers outside it no (`eval/eligibility`, sets `ats` to `ats3`). Pay is a
   min, max,
   currency and period when given; `close_at` is the expiry. The canonical
-  URL is the offer's careers page, often on the company's own domain.
+  URL is the offer's careers page, often on the company's own domain;
+  `posted_at` prefers `created_at` over `published_at`.
 - *SmartRecruiters:* the postings list (pages of 100) has no descriptions;
   each posting's own request does. A daily ingest asks only for postings
   that are new or whose list entry changed (id, title, release date, job ad,
@@ -511,7 +517,8 @@ Combinator's 429.
   are on-site. A failed list fails the fetch, or the labels would flip
   between ingests. `experience` is a
   level only where it names one (as SmartRecruiters'): "Mid-Senior level" and
-  "Associate" span several. No pay fields.
+  "Associate" span several. No pay fields; `posted_at` prefers `created_at`
+  over `published_on`.
 - *Y Combinator:* no JSON API; each page is Rails + Inertia with its data in
   one `data-page` attribute. Listing routes are capped (20 on the landing
   page, 36–50 per role or location) and ignore pagination, but the sitemap
