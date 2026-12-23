@@ -82,3 +82,18 @@ fn a_code_after_a_place_is_read_as_its_state_or_its_country() {
         Some("names a city, not where remote work may be done from")
     );
 }
+
+#[test]
+fn korea_without_north_or_south_is_south_korea() {
+    let cases: &[(&str, &[&str])] = &[
+        ("Korea (Remote)", &["KR"]),
+        ("Seoul, Korea", &["KR"]),
+        ("Hanam-si, Gyeonggi-do, Korea, republic of", &["KR"]),
+        ("South Korea", &["KR"]),
+        ("North Korea", &["KP"]),
+    ];
+    for &(text, want) in cases {
+        let e = eligibility_from_text(text, None);
+        assert_eq!(e.countries, want, "{text:?}: {e:?}");
+    }
+}

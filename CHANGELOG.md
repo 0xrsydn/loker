@@ -11,6 +11,11 @@ the CLI commands and flags, the MCP tools, the JSON contract in `schema/v1/`
 
 ## [Unreleased]
 
+### Fixed
+
+- A location that says only "Korea" is read as South Korea. It was read as North
+  Korea, so a remote job open to Korea answered "no" to a viewer in South Korea.
+
 ## [0.1.1] - 2026-12-20
 
 ### Fixed

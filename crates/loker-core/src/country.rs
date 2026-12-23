@@ -5,6 +5,7 @@ const ALIASES: &[(&str, &str)] = &[
     ("usa", "US"),
     ("united kingdom", "GB"),
     ("uk", "GB"),
+    ("korea", "KR"),
     ("south korea", "KR"),
     ("north korea", "KP"),
     ("vietnam", "VN"),
