@@ -240,7 +240,7 @@ pub fn pay_period(s: &str) -> Option<Period> {
             "day" | "daily" => Period::Day,
             "week" | "weekly" | "wk" => Period::Week,
             "month" | "monthly" | "mo" => Period::Month,
-            "year" | "yearly" | "annual" | "annually" | "yr" => Period::Year,
+            "year" | "yearly" | "annual" | "annually" | "annum" | "yr" => Period::Year,
             "1" | "per" | "a" | "salary" | "wage" => continue,
             _ => return None,
         };

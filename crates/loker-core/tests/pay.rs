@@ -35,6 +35,11 @@ fn pay_from_a_source_range() {
             (None, None),
             "EUR 53,000–59,000 a year",
         ),
+        (
+            usd(Some(120e3), None, "per annum"),
+            (Some(10_000), None),
+            "from USD 120,000 a year",
+        ),
     ];
     for (p, usd_month, text) in cases {
         let p = p.unwrap_or_else(|| panic!("{text}: no pay"));
@@ -169,6 +174,18 @@ fn pay_read_from_descriptions() {
         (
             "an annual salary of min 80,000 EUR gross",
             Some(vec![year("EUR", Some(80e3), None)]),
+        ),
+        (
+            "£24,000 - £28,000 per annum",
+            Some(vec![year("GBP", Some(24e3), Some(28e3))]),
+        ),
+        (
+            "Salary: ₹12,00,000 - ₹18,00,000 per annum",
+            Some(vec![year("INR", Some(12e5), Some(18e5))]),
+        ),
+        (
+            "23 month fixed term\n\nThe salary range is $66,500 to $75,900 per annum.",
+            Some(vec![year("USD", Some(66_500.0), Some(75_900.0))]),
         ),
         (
             "Pay: $15-18 per hour plus bonuses",
