@@ -7,7 +7,7 @@ use isocountry::CountryCode;
 use loker_core::api::{SearchParams, search_jobs};
 use loker_core::board::{Ats, Board, valid_slug};
 use loker_core::classify::{classify, classify_with};
-use loker_core::country::{is_subdivision_of, place_country, to_alpha2};
+use loker_core::country::{is_subdivision_of, place_country, state_also_country, to_alpha2};
 use loker_core::dedup::{self, Linked, Member, Plan};
 use loker_core::experience_text::{experience_from_field, experience_from_text};
 use loker_core::model::{
@@ -779,14 +779,17 @@ fn comma_separated_lists_of_places_keep_every_country() {
                 items[k + 1].0 = PLACES[chosen[k + 1]].1.to_string();
                 items[k + 1].1 = 2;
             }
-            if k + 2 < items.len()
-                && items[k].1 == 0
-                && items[k + 1].1 == 3
-                && items[k + 2].1 == 2
-                && is_subdivision_of(&items[k + 1].0, items[k + 2].2)
-            {
-                items[k + 1].0 = PLACES[chosen[k + 1]].1.to_string();
-                items[k + 1].1 = 2;
+            if k + 2 < items.len() && items[k].1 == 0 && matches!(items[k + 2].1, 2 | 3) {
+                if items[k + 1].1 == 3 && is_subdivision_of(&items[k + 1].0, items[k + 2].2) {
+                    items[k + 1].0 = PLACES[chosen[k + 1]].1.to_string();
+                    items[k + 1].1 = 2;
+                } else if items[k + 1].1 == 2
+                    && state_also_country(&items[k + 1].0.to_ascii_lowercase())
+                        == Some(items[k + 2].2)
+                {
+                    items[k + 1].0 = PLACES[chosen[k + 1]].2.to_string();
+                    items[k + 1].1 = 3;
+                }
             }
         }
         let body = items
