@@ -758,7 +758,12 @@ pub fn eligibility_from_text(text: &str, remote: Option<bool>) -> Eligibility {
         _ => None,
     };
 
-    let mut resolved_groups: Vec<(Vec<String>, Vec<Option<Place>>, Vec<bool>)> = Vec::new();
+    struct ResolvedGroup {
+        parts: Vec<String>,
+        found: Vec<Option<Place>>,
+        namesake: Vec<bool>,
+    }
+    let mut resolved_groups: Vec<ResolvedGroup> = Vec::new();
     for raw_group in raw.split([';', '/', '|', '+']) {
         for group in split_or_groups(raw_group) {
             let mut parts: Vec<String> = Vec::new();
@@ -980,45 +985,54 @@ pub fn eligibility_from_text(text: &str, remote: Option<bool>) -> Eligibility {
                     _ => {}
                 }
             }
-            resolved_groups.push((parts, found, namesake));
+            resolved_groups.push(ResolvedGroup {
+                parts,
+                found,
+                namesake,
+            });
         }
     }
 
     let has_subdivision_of = |target: &str| {
-        resolved_groups.iter().any(|(_, found, namesake)| {
-            found
+        resolved_groups.iter().any(|g| {
+            g.found
                 .iter()
-                .zip(namesake)
+                .zip(&g.namesake)
                 .any(|(pl, &ns)| !ns && matches!(pl, Some(Place::Subdivision(c)) if *c == target))
         })
     };
     let has_other_country_than = |target: &str| {
-        resolved_groups.iter().any(|(parts, found, namesake)| {
-            parts.iter().zip(found).zip(namesake).any(|((p, pl), &ns)| {
-                !ns && country::state_also_country(p) != Some(target)
-                    && matches!(
-                        pl,
-                        Some(Place::Country(c) | Place::Subdivision(c) | Place::City(c))
-                            if *c != target
-                    )
-            })
+        resolved_groups.iter().any(|g| {
+            g.parts
+                .iter()
+                .zip(&g.found)
+                .zip(&g.namesake)
+                .any(|((p, pl), &ns)| {
+                    !ns && country::state_also_country(p) != Some(target)
+                        && matches!(
+                            pl,
+                            Some(Place::Country(c) | Place::Subdivision(c) | Place::City(c))
+                                if *c != target
+                        )
+                })
         })
     };
     let rewrites: Vec<(usize, usize, &'static str)> = resolved_groups
         .iter()
         .enumerate()
-        .flat_map(|(gi, (parts, found, namesake))| {
-            let non_ns_count = found
+        .flat_map(|(gi, g)| {
+            let non_ns_count = g
+                .found
                 .iter()
-                .zip(namesake.iter())
+                .zip(g.namesake.iter())
                 .filter(|(pl, ns)| !**ns && pl.is_some())
                 .count();
             let mut hits = Vec::new();
             if non_ns_count == 1 {
-                for i in 0..parts.len() {
-                    if !namesake[i]
-                        && let Some(sc) = country::state_also_country(&parts[i])
-                        && matches!(found[i], Some(Place::Country(_)))
+                for i in 0..g.parts.len() {
+                    if !g.namesake[i]
+                        && let Some(sc) = country::state_also_country(&g.parts[i])
+                        && matches!(g.found[i], Some(Place::Country(_)))
                         && has_subdivision_of(sc)
                         && !has_other_country_than(sc)
                     {
@@ -1030,15 +1044,15 @@ pub fn eligibility_from_text(text: &str, remote: Option<bool>) -> Eligibility {
         })
         .collect();
     for (gi, i, sc) in rewrites {
-        resolved_groups[gi].1[i] = Some(Place::Subdivision(sc));
+        resolved_groups[gi].found[i] = Some(Place::Subdivision(sc));
     }
 
-    for (parts, found, namesake) in resolved_groups {
-        for (i, p) in parts.iter().enumerate() {
-            if namesake[i] {
+    for g in resolved_groups {
+        for (i, p) in g.parts.iter().enumerate() {
+            if g.namesake[i] {
                 continue;
             }
-            match found[i] {
+            match g.found[i] {
                 Some(Place::Worldwide) => worldwide = true,
                 Some(Place::Region(r)) => regions.push(r.to_string()),
                 Some(Place::Country(c) | Place::Subdivision(c)) => countries.push(c.to_string()),
