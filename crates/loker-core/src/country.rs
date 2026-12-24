@@ -355,6 +355,19 @@ fn subdivision_codes(country: &str) -> &'static [&'static str] {
     }
 }
 
+pub fn is_subdivision_code(code: &str) -> bool {
+    let code = code.trim().to_lowercase();
+    code != "uk"
+        && ["US", "CA", "IN", "BR", "AU"]
+            .into_iter()
+            .any(|c| subdivision_codes(c).contains(&code.as_str()))
+}
+
+pub fn is_subdivision_of(code: &str, country: &str) -> bool {
+    let code = code.trim().to_lowercase();
+    to_alpha2(country).is_some_and(|c| subdivision_codes(c).contains(&code.as_str()))
+}
+
 pub fn code_after_place(code: &str, place_country: Option<&str>) -> Option<&'static str> {
     let code = code.trim().to_lowercase();
     if let Some(near) = place_country.and_then(to_alpha2)

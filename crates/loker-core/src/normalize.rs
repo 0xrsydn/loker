@@ -683,7 +683,37 @@ pub fn eligibility_from_text(text: &str, remote: Option<bool>) -> Eligibility {
             let after_place =
                 i > 0 && !matches!(named[i - 1], Some(Place::Region(_) | Place::Worldwide));
             if !after_place {
-                found[i] = place(p);
+                if i + 1 < parts.len() && country::is_subdivision_code(p) {
+                    let next_place = named[i + 1].or_else(|| {
+                        let q = &parts[i + 1];
+                        (is_code(q) && !country::is_subdivision_code(q))
+                            .then(|| country::to_alpha2(q).map(Place::Country))
+                            .flatten()
+                    });
+                    found[i] = match next_place {
+                        Some(Place::Region(_) | Place::Worldwide) => place(p),
+                        Some(Place::Country(c)) => {
+                            if country::to_alpha2(p) == Some(c) || country::is_subdivision_of(p, c)
+                            {
+                                Some(Place::Country(c))
+                            } else {
+                                place(p)
+                            }
+                        }
+                        Some(Place::City(c)) => {
+                            if country::to_alpha2(p) == Some(c) {
+                                Some(Place::Country(c))
+                            } else if country::is_subdivision_of(p, c) {
+                                Some(Place::City(c))
+                            } else {
+                                None
+                            }
+                        }
+                        None => None,
+                    };
+                } else {
+                    found[i] = place(p);
+                }
                 continue;
             }
             let between_city_and_country = !matches!(named[i - 1], Some(Place::Country(_)))

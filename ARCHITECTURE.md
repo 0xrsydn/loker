@@ -116,7 +116,14 @@ A city whose country the code contradicts is a namesake and is dropped:
 "London, ON" is Canada only. A code that agrees with the city ("New York,
 NY") counts as that city and not as the whole country, so a remote job there
 still only names a city. A code standing alone ("Remote, CA") is still a
-country.
+country. A leading code that is also a state or province code before another
+place ("ID - Boise", "CA - San Francisco", "DE - Berlin") is resolved by the
+place after it: same country keeps the code, a city in a country that has
+that subdivision counts as that city, a place in another country drops the
+code, and an unlisted place leaves the code unmapped rather than claiming the
+country. A two-letter code sitting directly between a city or unlisted place
+and a named country ("Fermo, FM, Italy", "Munich, BY, Germany") is treated as
+that country's subdivision.
 
 *Why:* most boards write US offices as "City, ST". Reading the state as a
 country gave 2,888 of the 19,066 jobs in the 2026-11-24 crawl a wrong
