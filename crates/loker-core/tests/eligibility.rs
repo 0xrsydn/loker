@@ -387,3 +387,49 @@ fn namesakes_and_state_country_collisions() {
         assert_eq!(e.countries, want, "{text:?}: {e:?}");
     }
 }
+
+#[test]
+fn joined_wording_and_wrapper_phrases() {
+    let cases: &[(&str, &[&str])] = &[
+        ("Anywhere in France, Belgium, Spain", &["BE", "ES", "FR"]),
+        ("Anywhere in Belgium, France", &["BE", "FR"]),
+        ("Anywhere in Québec", &["CA"]),
+        ("London - Remote in the UK", &["GB"]),
+        ("Berlin, Remote in Germany", &["DE"]),
+        ("Based in France", &["FR"]),
+        ("Australia- Melbourne", &["AU"]),
+        ("Remote- Ireland", &["IE"]),
+        ("Remote- US", &["US"]),
+        ("Remote- Canada", &["CA"]),
+        ("Romania-Bucharest Office", &["RO"]),
+        ("Romania-Timisoara Office", &["RO"]),
+        ("Belgium-Brussels Office", &["BE"]),
+        ("Canada-British Columbia-Remote", &["CA"]),
+        ("Remote-California", &["US"]),
+        ("Ile-de-France", &["FR"]),
+        ("ID-Boise", &[]),
+        ("Non-US", &[]),
+        ("Non-Germany", &[]),
+        ("Ex-Europe", &[]),
+        ("Guinea-Bissau", &["GW"]),
+        ("Timor-Leste", &["TL"]),
+        ("UAE Abu Dhabi", &["AE"]),
+        ("Toronto Canada", &["CA"]),
+        ("Benin City", &[]),
+        ("London & San Francisco", &["GB", "US"]),
+        ("Canada and US Remote", &["CA", "US"]),
+        ("Canada (Remote) and US (Remote)", &["CA", "US"]),
+        ("Gurgaon, Bangkok, Pune & Kuala Lumpur", &["IN", "MY", "TH"]),
+        ("US Remote & Travel", &["US"]),
+        ("UK Remote & Travel", &["GB"]),
+        ("Bosnia and Herzegovina", &["BA"]),
+        ("Bosnia & Herzegovina", &["BA"]),
+        ("Trinidad and Tobago", &["TT"]),
+        ("Trinidad & Tobago", &["TT"]),
+        ("Antigua and Barbuda", &["AG"]),
+    ];
+    for &(text, want) in cases {
+        let e = eligibility_from_text(text, None);
+        assert_eq!(e.countries, want, "{text:?}: {e:?}");
+    }
+}

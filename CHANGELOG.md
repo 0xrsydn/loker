@@ -36,6 +36,12 @@ the CLI commands and flags, the MCP tools, the JSON contract in `schema/v1/`
   restrictions, and resolves `City, ST` state codes in descriptions (`Chicago,
   IL`, `Boston, MA`, `Denver, CO`, `Bay Area, CA`) without adding foreign
   countries.
+- Location text parsing now handles wrapper prefixes (`Anywhere in France,
+  Belgium, Spain`, `Remote in Germany`, `Based in France`), half-spaced hyphens
+  (`Australia- Melbourne`, `Remote- Ireland`), safe hyphenated and space-joined
+  compounds (`Romania-Bucharest Office`, `UAE Abu Dhabi`, `Toronto Canada`),
+  and `&` / `and` place lists (`London & San Francisco`, `Canada and US Remote`)
+  without splitting country names that contain `&` or `and`.
 - Location text parsing handles `The <country>` articles (`The Netherlands`,
   `The Philippines`), `Country - City` / `Code - City` / `+` separators,
   `AMER` / `NAMER` / `UAE` / UK nation names, employment-type and office

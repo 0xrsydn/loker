@@ -621,6 +621,66 @@ fn workplace_in_text(lower: &str) -> Option<Workplace> {
     None
 }
 
+const WRAPPER_PREFIXES: &[&str] = &[
+    "anywhere in ",
+    "anywhere within ",
+    "remote in ",
+    "remote within ",
+    "remote from ",
+    "based in ",
+];
+
+fn joined_places(p: &str) -> Vec<Place> {
+    if p.contains('-') {
+        let segs: Vec<&str> = p
+            .split('-')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .collect();
+        if let Some(&first) = segs.first()
+            && !matches!(first, "non" | "ex" | "not" | "outside")
+        {
+            let hits: Vec<Place> = segs
+                .into_iter()
+                .filter(|s| s.len() >= 3)
+                .filter_map(place)
+                .filter(|pl| {
+                    matches!(
+                        pl,
+                        Place::Country(_) | Place::Subdivision(_) | Place::Region(_)
+                    )
+                })
+                .collect();
+            if !hits.is_empty() {
+                return hits;
+            }
+        }
+    }
+    let words: Vec<&str> = p.split_whitespace().collect();
+    if (2..=5).contains(&words.len()) {
+        for k in 1..words.len() {
+            let left = words[..k].join(" ");
+            let right = words[k..].join(" ");
+            let left_ok = left.len() != 2 || !country::is_subdivision_code(&left);
+            let right_ok = right.len() != 2 || !country::is_subdivision_code(&right);
+            match (place(&left), place(&right)) {
+                (Some(Place::Country(c1)), Some(Place::City(c2) | Place::Subdivision(c2)))
+                    if left_ok && c1 == c2 =>
+                {
+                    return vec![Place::Country(c1)];
+                }
+                (Some(Place::City(c1) | Place::Subdivision(c1)), Some(Place::Country(c2)))
+                    if right_ok && c1 == c2 =>
+                {
+                    return vec![Place::Country(c2)];
+                }
+                _ => {}
+            }
+        }
+    }
+    Vec::new()
+}
+
 fn split_or_groups(group: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut start = 0;
@@ -698,6 +758,8 @@ pub fn eligibility_from_text(text: &str, remote: Option<bool>) -> Eligibility {
                     .split(" - ")
                     .flat_map(|p| p.split(" – "))
                     .flat_map(|p| p.split(" — "))
+                    .flat_map(|p| p.split("- "))
+                    .flat_map(|p| p.split(" -"))
                 {
                     let trimmed = sub.trim();
                     if !trimmed.is_empty() && country::to_alpha2(trimmed).is_some() {
@@ -705,26 +767,48 @@ pub fn eligibility_from_text(text: &str, remote: Option<bool>) -> Eligibility {
                         parts.push(trimmed.to_string());
                         continue;
                     }
-                    for part in trimmed.split(['(', ')']) {
-                        let mut p = part
-                            .trim()
-                            .trim_matches(|c: char| c == '-' || c == '–' || c == '—')
-                            .trim()
-                            .to_string();
-                        if WORLDWIDE.contains(&p.as_str()) {
-                            worldwide = true;
-                            continue;
-                        }
-                        for n in NOISE {
-                            p = strip_phrase(&p, n);
-                        }
-                        let p = p.split_whitespace().collect::<Vec<_>>().join(" ");
-                        let p = p
-                            .trim_matches(|c: char| c == '-' || c == '–' || c == '—' || c == ':')
-                            .trim();
-                        if !p.is_empty() {
-                            has_place_text = true;
-                            parts.push(p.to_string());
+                    let split_and = place(trimmed).is_none();
+                    let pieces: Vec<&str> = if split_and {
+                        trimmed
+                            .split(" & ")
+                            .flat_map(|p| p.split(" and "))
+                            .collect()
+                    } else {
+                        vec![trimmed]
+                    };
+                    for piece in pieces {
+                        for part in piece.split(['(', ')']) {
+                            let mut p = part
+                                .trim()
+                                .trim_matches(|c: char| c == '-' || c == '–' || c == '—')
+                                .trim()
+                                .to_string();
+                            if WORLDWIDE.contains(&p.as_str()) {
+                                worldwide = true;
+                                continue;
+                            }
+                            for prefix in WRAPPER_PREFIXES {
+                                if let Some(rest) = p.strip_prefix(prefix) {
+                                    let rest = rest.trim();
+                                    if !rest.is_empty() {
+                                        p = rest.to_string();
+                                        break;
+                                    }
+                                }
+                            }
+                            for n in NOISE {
+                                p = strip_phrase(&p, n);
+                            }
+                            let p = p.split_whitespace().collect::<Vec<_>>().join(" ");
+                            let p = p
+                                .trim_matches(|c: char| {
+                                    c == '-' || c == '–' || c == '—' || c == ':'
+                                })
+                                .trim();
+                            if !p.is_empty() {
+                                has_place_text = true;
+                                parts.push(p.to_string());
+                            }
                         }
                     }
                 }
@@ -931,7 +1015,23 @@ pub fn eligibility_from_text(text: &str, remote: Option<bool>) -> Eligibility {
                 Some(Place::Region(r)) => regions.push(r.to_string()),
                 Some(Place::Country(c) | Place::Subdivision(c)) => countries.push(c.to_string()),
                 Some(Place::City(c)) => city_countries.push(c.to_string()),
-                None => unmapped.push(p.to_string()),
+                None => {
+                    let joined = joined_places(p);
+                    if joined.is_empty() {
+                        unmapped.push(p.to_string());
+                    } else {
+                        for pl in joined {
+                            match pl {
+                                Place::Worldwide => worldwide = true,
+                                Place::Region(r) => regions.push(r.to_string()),
+                                Place::Country(c) | Place::Subdivision(c) => {
+                                    countries.push(c.to_string())
+                                }
+                                Place::City(c) => city_countries.push(c.to_string()),
+                            }
+                        }
+                    }
+                }
             }
         }
     }
