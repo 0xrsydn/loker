@@ -29,10 +29,26 @@ const ALIASES: &[(&str, &str)] = &[
     ("democratic republic of the congo", "CD"),
     ("dr congo", "CD"),
     ("republic of the congo", "CG"),
+    ("uae", "AE"),
+    ("brasil", "BR"),
+    ("reunion", "RE"),
+    ("cote d'ivoire", "CI"),
+    ("cote divoire", "CI"),
+    ("virgin islands, british", "VG"),
+    ("british virgin islands", "VG"),
 ];
 
 pub fn to_alpha2(name: &str) -> Option<&'static str> {
     let n = name.trim();
+    let n = if n
+        .as_bytes()
+        .get(..4)
+        .is_some_and(|b| b.eq_ignore_ascii_case(b"the "))
+    {
+        n[4..].trim_start()
+    } else {
+        n
+    };
     if n.len() == 2
         && let Ok(c) = CountryCode::for_alpha2_caseless(n)
     {
@@ -111,6 +127,7 @@ const US_STATES: &[&str] = &[
     "district of columbia",
     "washington dc",
     "washington d.c.",
+    "d.c.",
     "u.s.",
     "u.s",
     "the us",
@@ -134,11 +151,14 @@ const CA_PROVINCES: &[&str] = &[
     "prince edward island",
 ];
 
+const UK_NATIONS: &[&str] = &["england", "scotland", "wales", "northern ireland"];
+
 const CITIES: &[(&str, &str)] = &[
     ("new york", "US"),
     ("new york city", "US"),
     ("nyc", "US"),
     ("san francisco", "US"),
+    ("san francisco bay area", "US"),
     ("bay area", "US"),
     ("sf bay area", "US"),
     ("silicon valley", "US"),
@@ -184,6 +204,8 @@ const CITIES: &[(&str, &str)] = &[
     ("münchen", "DE"),
     ("hamburg", "DE"),
     ("frankfurt", "DE"),
+    ("düsseldorf", "DE"),
+    ("dusseldorf", "DE"),
     ("amsterdam", "NL"),
     ("dublin", "IE"),
     ("madrid", "ES"),
@@ -192,6 +214,7 @@ const CITIES: &[(&str, &str)] = &[
     ("warsaw", "PL"),
     ("krakow", "PL"),
     ("kraków", "PL"),
+    ("cracow", "PL"),
     ("prague", "CZ"),
     ("vienna", "AT"),
     ("zurich", "CH"),
@@ -203,6 +226,7 @@ const CITIES: &[(&str, &str)] = &[
     ("oslo", "NO"),
     ("helsinki", "FI"),
     ("brussels", "BE"),
+    ("brussel", "BE"),
     ("milan", "IT"),
     ("rome", "IT"),
     ("athens", "GR"),
@@ -291,6 +315,9 @@ pub fn place_country(name: &str) -> Option<(&'static str, bool)> {
     }
     if CA_PROVINCES.contains(&n) {
         return Some(("CA", false));
+    }
+    if UK_NATIONS.contains(&n) {
+        return Some(("GB", false));
     }
     CITIES
         .iter()

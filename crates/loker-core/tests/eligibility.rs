@@ -82,3 +82,112 @@ fn a_code_after_a_place_is_read_as_its_state_or_its_country() {
         Some("names a city, not where remote work may be done from")
     );
 }
+
+#[test]
+fn stated_location_shapes_and_workplace_words() {
+    use loker_core::model::Workplace;
+    type Case = (
+        &'static str,
+        Option<bool>,
+        Workplace,
+        &'static [&'static str],
+        &'static [&'static str],
+    );
+    let cases: &[Case] = &[
+        (
+            "The Netherlands",
+            Some(true),
+            Workplace::Remote,
+            &["NL"],
+            &[],
+        ),
+        (
+            "The Philippines (Remote)",
+            None,
+            Workplace::Remote,
+            &["PH"],
+            &[],
+        ),
+        ("India - Pune", None, Workplace::Unknown, &["IN"], &[]),
+        ("AU - Sydney", None, Workplace::Unknown, &["AU"], &[]),
+        ("Israel - Raanana", None, Workplace::Unknown, &["IL"], &[]),
+        ("Spain - Barcelona", None, Workplace::Unknown, &["ES"], &[]),
+        ("Australia - Sydney", None, Workplace::Unknown, &["AU"], &[]),
+        (
+            "Remote, AMER",
+            Some(true),
+            Workplace::Remote,
+            &[],
+            &["Americas"],
+        ),
+        (
+            "Remote-NAMER",
+            Some(true),
+            Workplace::Remote,
+            &[],
+            &["North America"],
+        ),
+        ("US Full-time", Some(true), Workplace::Remote, &["US"], &[]),
+        (
+            "United States - Central (Remote)",
+            None,
+            Workplace::Remote,
+            &["US"],
+            &[],
+        ),
+        (
+            "Remote (US + Canada Only)",
+            Some(true),
+            Workplace::Remote,
+            &["CA", "US"],
+            &[],
+        ),
+        ("Home based - Worldwide", None, Workplace::Remote, &[], &[]),
+        ("Home based - EMEA", None, Workplace::Remote, &[], &["EMEA"]),
+        ("Hybrid", None, Workplace::Hybrid, &[], &[]),
+        (
+            "Hybrid - New York, NY",
+            None,
+            Workplace::Hybrid,
+            &["US"],
+            &[],
+        ),
+        ("In-Office", None, Workplace::Onsite, &[], &[]),
+        ("Distributed", None, Workplace::Remote, &[], &[]),
+        ("New York Office", None, Workplace::Unknown, &["US"], &[]),
+        ("UAE", Some(true), Workplace::Remote, &["AE"], &[]),
+        ("London, England", None, Workplace::Unknown, &["GB"], &[]),
+    ];
+    for &(text, remote, workplace, countries, regions) in cases {
+        let e = eligibility_from_text(text, remote);
+        assert_eq!(
+            (e.workplace, e.countries.as_slice(), e.regions.as_slice()),
+            (
+                workplace,
+                countries
+                    .iter()
+                    .map(|s| s.to_string())
+                    .collect::<Vec<_>>()
+                    .as_slice(),
+                regions
+                    .iter()
+                    .map(|s| s.to_string())
+                    .collect::<Vec<_>>()
+                    .as_slice()
+            ),
+            "{text:?} remote={remote:?}: {e:?}"
+        );
+    }
+    assert_eq!(eligibility_from_text("Hybrid", None).onsite_city, None);
+    assert_eq!(eligibility_from_text("In-Office", None).onsite_city, None);
+    assert_eq!(
+        eligibility_from_text("Hybrid - New York, NY", None)
+            .onsite_city
+            .as_deref(),
+        Some("Hybrid - New York, NY")
+    );
+    assert_eq!(
+        eligibility_from_text("Home based - Worldwide", None).scope(),
+        loker_core::model::Scope::Worldwide
+    );
+}

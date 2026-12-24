@@ -477,6 +477,7 @@ const WORLDWIDE: &[&str] = &[
 
 const REGIONS: &[(&str, &str)] = &[
     ("europe", "Europe"),
+    ("european union", "Europe"),
     ("eu", "Europe"),
     ("emea", "EMEA"),
     ("apac", "APAC"),
@@ -487,7 +488,9 @@ const REGIONS: &[(&str, &str)] = &[
     ("latam", "LATAM"),
     ("latin america", "LATAM"),
     ("americas", "Americas"),
+    ("amer", "Americas"),
     ("north america", "North America"),
+    ("namer", "North America"),
     ("south america", "South America"),
     ("africa", "Africa"),
     ("middle east", "Middle East"),
@@ -495,14 +498,33 @@ const REGIONS: &[(&str, &str)] = &[
 ];
 
 const NOISE: &[&str] = &[
+    "work from home",
+    "home based",
+    "home-based",
+    "full-time",
+    "full time",
+    "part-time",
+    "part time",
+    "in-office",
+    "in office",
+    "on-site",
+    "on site",
+    "onsite",
+    "non-remote",
+    "not remote",
+    "headquarters",
+    "distributed",
+    "remotely",
     "remote",
+    "hybrid",
+    "office",
     "only",
     "based",
     "fully",
     "100%",
     "first",
-    "work from home",
     "wfh",
+    "hq",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -515,6 +537,7 @@ pub enum Place {
 
 pub fn place(name: &str) -> Option<Place> {
     let p = name.trim();
+    let p = p.strip_prefix("the ").map_or(p, str::trim_start);
     if WORLDWIDE.contains(&p) {
         Some(Place::Worldwide)
     } else if let Some((_, r)) = REGIONS.iter().find(|(k, _)| *k == p) {
@@ -530,22 +553,100 @@ pub fn place(name: &str) -> Option<Place> {
     }
 }
 
+fn has_phrase(text: &str, phrase: &str) -> bool {
+    let mut from = 0;
+    while let Some(rel) = text[from..].find(phrase) {
+        let start = from + rel;
+        let end = start + phrase.len();
+        let before = text[..start].chars().next_back();
+        let after = text[end..].chars().next();
+        if !before.is_some_and(char::is_alphanumeric) && !after.is_some_and(char::is_alphanumeric) {
+            return true;
+        }
+        from = start + text[start..].chars().next().map_or(1, char::len_utf8);
+    }
+    false
+}
+
+fn strip_phrase(text: &str, phrase: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut from = 0;
+    while let Some(rel) = text[from..].find(phrase) {
+        let start = from + rel;
+        let end = start + phrase.len();
+        let before = text[..start].chars().next_back();
+        let after = text[end..].chars().next();
+        if !before.is_some_and(char::is_alphanumeric) && !after.is_some_and(char::is_alphanumeric) {
+            out.push_str(&text[from..start]);
+            out.push(' ');
+            from = end;
+        } else {
+            let step = start + text[start..].chars().next().map_or(1, char::len_utf8);
+            out.push_str(&text[from..step]);
+            from = step;
+        }
+    }
+    out.push_str(&text[from..]);
+    out
+}
+
+fn workplace_in_text(lower: &str) -> Option<Workplace> {
+    if has_phrase(lower, "non-remote") || has_phrase(lower, "not remote") {
+        return Some(Workplace::Onsite);
+    }
+    if [
+        "remote",
+        "remotely",
+        "home based",
+        "home-based",
+        "work from home",
+        "wfh",
+        "distributed",
+    ]
+    .iter()
+    .any(|w| has_phrase(lower, w))
+    {
+        return Some(Workplace::Remote);
+    }
+    if has_phrase(lower, "hybrid") {
+        return Some(Workplace::Hybrid);
+    }
+    if ["in-office", "in office", "on-site", "on site", "onsite"]
+        .iter()
+        .any(|w| has_phrase(lower, w))
+    {
+        return Some(Workplace::Onsite);
+    }
+    None
+}
+
 pub fn eligibility_from_text(text: &str, remote: Option<bool>) -> Eligibility {
     let raw = text.trim();
     let lower = raw.to_lowercase();
-    let remote = remote.or_else(|| lower.contains("remote").then_some(true));
+    let workplace = match remote {
+        Some(true) => Some(Workplace::Remote),
+        Some(false) => Some(Workplace::Onsite),
+        None => workplace_in_text(&lower),
+    };
 
     let mut countries = Vec::new();
     let mut regions = Vec::new();
     let mut worldwide = false;
     let mut unmapped = Vec::new();
     let mut city_countries = Vec::new();
-    for group in lower.split([';', '/', '|']) {
+    let mut has_place_text = false;
+    for group in lower.split([';', '/', '|', '+']) {
         let mut parts: Vec<String> = Vec::new();
-        for part in group.split([',', '(', ')']).flat_map(|p| p.split(" or ")) {
+        for part in group
+            .split([',', '(', ')'])
+            .flat_map(|p| p.split(" or "))
+            .flat_map(|p| p.split(" - "))
+            .flat_map(|p| p.split(" – "))
+            .flat_map(|p| p.split(" — "))
+        {
             let mut p = part
                 .trim()
-                .trim_matches(|c: char| c == '-' || c == '–')
+                .trim_matches(|c: char| c == '-' || c == '–' || c == '—')
                 .trim()
                 .to_string();
             if WORLDWIDE.contains(&p.as_str()) {
@@ -553,13 +654,14 @@ pub fn eligibility_from_text(text: &str, remote: Option<bool>) -> Eligibility {
                 continue;
             }
             for n in NOISE {
-                p = p.replace(n, " ");
+                p = strip_phrase(&p, n);
             }
             let p = p.split_whitespace().collect::<Vec<_>>().join(" ");
             let p = p
-                .trim_matches(|c: char| c == '-' || c == '–' || c == ':')
+                .trim_matches(|c: char| c == '-' || c == '–' || c == '—' || c == ':')
                 .trim();
             if !p.is_empty() {
+                has_place_text = true;
                 parts.push(p.to_string());
             }
         }
@@ -632,13 +734,18 @@ pub fn eligibility_from_text(text: &str, remote: Option<bool>) -> Eligibility {
         .with_scope(scope)
     };
 
-    match remote {
-        Some(false) => Eligibility {
-            onsite_city: (!raw.is_empty()).then(|| raw.to_string()),
+    match workplace {
+        Some(Workplace::Onsite) => Eligibility {
+            onsite_city: (has_place_text && !raw.is_empty()).then(|| raw.to_string()),
             countries,
             ..base(Scope::Onsite, 0.85, None)
         },
-        Some(true) if only_cities => Eligibility {
+        Some(Workplace::Hybrid) => Eligibility {
+            onsite_city: (has_place_text && !raw.is_empty()).then(|| raw.to_string()),
+            countries,
+            ..base(Scope::Hybrid, 0.85, None)
+        },
+        Some(Workplace::Remote) if only_cities => Eligibility {
             countries,
             ..base(
                 Scope::Unknown,
@@ -646,7 +753,7 @@ pub fn eligibility_from_text(text: &str, remote: Option<bool>) -> Eligibility {
                 Some("names a city, not where remote work may be done from".into()),
             )
         },
-        Some(true) => {
+        Some(Workplace::Remote) => {
             if !regions.is_empty() {
                 Eligibility {
                     regions,
@@ -670,8 +777,10 @@ pub fn eligibility_from_text(text: &str, remote: Option<bool>) -> Eligibility {
                 }
             }
         }
-        None if raw.is_empty() => base(Scope::Unknown, 0.2, Some("no location given".into())),
-        None if !countries.is_empty() || !regions.is_empty() => {
+        None | Some(Workplace::Unknown) if raw.is_empty() => {
+            base(Scope::Unknown, 0.2, Some("no location given".into()))
+        }
+        None | Some(Workplace::Unknown) if !countries.is_empty() || !regions.is_empty() => {
             let places = [regions.as_slice(), countries.as_slice()]
                 .concat()
                 .join(", ");
@@ -685,7 +794,7 @@ pub fn eligibility_from_text(text: &str, remote: Option<bool>) -> Eligibility {
                 )
             }
         }
-        None => base(
+        None | Some(Workplace::Unknown) => base(
             Scope::Unknown,
             0.3,
             Some(format!("location \"{raw}\" doesn't say remote or on-site")),

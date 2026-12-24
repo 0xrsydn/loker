@@ -11,6 +11,14 @@ the CLI commands and flags, the MCP tools, the JSON contract in `schema/v1/`
 
 ## [Unreleased]
 
+### Fixed
+
+- Location text parsing handles `The <country>` articles (`The Netherlands`,
+  `The Philippines`), `Country - City` / `Code - City` / `+` separators,
+  `AMER` / `NAMER` / `UAE` / UK nation names, employment-type and office
+  qualifiers (`US Full-time`, `New York Office`), and workplace words
+  (`Hybrid`, `In-Office`, `Home based`, `Distributed`).
+
 ## [0.1.1] - 2026-12-20
 
 ### Fixed
