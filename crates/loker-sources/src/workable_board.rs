@@ -173,6 +173,8 @@ struct Location {
     city: Option<String>,
     region: Option<String>,
     country: Option<String>,
+    #[serde(rename = "countryCode")]
+    country_code: Option<String>,
 }
 
 fn place(parts: [Option<&str>; 3]) -> Option<String> {
@@ -219,7 +221,7 @@ pub fn transform(source_id: &str, account: &str, raw: Value) -> anyhow::Result<N
     let text = places.join("; ");
 
     let description_md = html_to_md(item.description.as_deref())?;
-    let eligibility = if item.telecommuting {
+    let mut eligibility = if item.telecommuting {
         let stated = format!(
             "{}\n{}",
             item.title,
@@ -234,6 +236,20 @@ pub fn transform(source_id: &str, account: &str, raw: Value) -> anyhow::Result<N
     } else {
         eligibility_from_text(&text, Some(false))
     };
+    let structured_codes: Vec<String> = item
+        .locations
+        .iter()
+        .filter_map(|l| l.country_code.as_deref().and_then(crate::alpha2))
+        .collect();
+    if !structured_codes.is_empty()
+        && (!item.telecommuting
+            || (!eligibility.names_places()
+                && eligibility.elsewhere != loker_core::model::Elsewhere::Open))
+    {
+        eligibility.countries.extend(structured_codes);
+        eligibility.countries.sort();
+        eligibility.countries.dedup();
+    }
 
     Ok(NewJob {
         source_id: source_id.into(),

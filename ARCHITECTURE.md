@@ -525,7 +525,9 @@ Combinator's 429.
   account names it. A job is listed once per city under one shortcode (52
   jobs listed 196 times on one board), so the fetch keeps the first and adds
   the others' locations to it, or the copies would overwrite each other on
-  every ingest. `telecommuting` jobs take the remote Recruitee rule. That
+  every ingest. `locations[].countryCode` fills in ISO country codes when a
+  country name doesn't parse as English text. `telecommuting` jobs take the
+  remote Recruitee rule. That
   flag is all the widget says, so a board with any other job also asks
   Workable's job list for its hybrid jobs alone (`/api/v3/accounts/<account>/jobs`
   with `workplace: ["hybrid"]`, 10 a page, paged by `token`): 33 of 730 on

@@ -76,14 +76,16 @@ pub fn transform(raw: Value) -> anyhow::Result<NewJob> {
         .map(str::to_owned)
         .collect();
     if places.is_empty()
-        && let Some(c) = raw.get("location").and_then(|l| s(l, "countryName"))
+        && let Some(c) = raw
+            .get("location")
+            .and_then(|l| s(l, "countryName").or_else(|| s(l, "countryCode")))
     {
         places.push(c);
     }
     let text = places.join("; ");
     let description_md = html_to_md(Some(&posting_html(&raw)))?;
     let description = description_md.as_deref().unwrap_or("");
-    let eligibility = match s(&raw, "workplace").as_deref() {
+    let mut eligibility = match s(&raw, "workplace").as_deref() {
         Some("remote") => crate::remote_listed("Workable", &text, description, false),
         Some("on_site") => eligibility_from_text(&text, Some(false)),
         Some("hybrid") => Eligibility {
@@ -92,6 +94,15 @@ pub fn transform(raw: Value) -> anyhow::Result<NewJob> {
         },
         _ => eligibility_from_text(&text, None),
     };
+    if !eligibility.names_places()
+        && eligibility.elsewhere != loker_core::model::Elsewhere::Open
+        && let Some(code) = raw
+            .pointer("/location/countryCode")
+            .and_then(Value::as_str)
+            .and_then(crate::alpha2)
+    {
+        eligibility.countries.push(code);
+    }
     Ok(NewJob {
         source_id: SOURCE_ID.into(),
         source_job_id: id,

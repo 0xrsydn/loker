@@ -31,9 +31,10 @@ the CLI commands and flags, the MCP tools, the JSON contract in `schema/v1/`
 - Remote Lever postings whose location is just `"Remote"` now fall back to
   Lever's `country` field after reading the description, with
   `elsewhere: not_stated` (or `open` when the description hints so).
-- Recruitee, SmartRecruiters and Y Combinator now fall back to structured
-  country/state codes (`country_code`, `location.country`, US state codes) when
-  localized country names or office labels do not parse as English text.
+- Recruitee, SmartRecruiters, Workable and Y Combinator now fall back to
+  structured country/state codes (`country_code`, `countryCode`,
+  `location.country`, US state codes) when localized country names or office
+  labels do not parse as English text.
 
 ## [0.1.1] - 2026-12-20
 

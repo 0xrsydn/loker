@@ -48,6 +48,14 @@ fn workplace_and_locations_say_who_may_apply() {
         job("on_site", vec!["Manila"]).eligibility.scope(),
         Scope::Onsite
     );
+    let code_only = transform(json!({
+        "id": "j2", "url": "https://jobs.workable.com/view/abc/dev2", "title": "Developer",
+        "company": {"title": "Acme"}, "workplace": "remote", "locations": ["TELECOMMUTE"],
+        "location": {"countryCode": "NL"},
+        "description": "<p>Build things.</p>",
+    }))
+    .unwrap();
+    assert_eq!(code_only.eligibility.countries, ["NL"]);
 }
 
 #[test]

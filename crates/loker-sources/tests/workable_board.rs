@@ -239,3 +239,28 @@ fn the_posting_country_is_the_first_locations_code() {
         assert_eq!(source.posting_country(&raw).as_deref(), country, "{raw}");
     }
 }
+
+#[test]
+fn locations_country_codes_fill_in_unparsed_or_additional_countries() {
+    let mut onsite = jobs().remove(2);
+    onsite["locations"] = json!([
+        { "country": "Nederland", "countryCode": "NL", "city": "Utrecht", "region": "Utrecht" },
+        { "country": "France", "countryCode": "FR", "city": "Paris", "region": "Île-de-France" }
+    ]);
+    let job = transform("workable:huggingface", "huggingface", onsite).unwrap();
+    assert_eq!(job.eligibility.countries, ["FR", "NL"]);
+
+    let mut remote_local = jobs().remove(0);
+    remote_local["locations"] =
+        json!([{ "country": "Nederland", "countryCode": "NL", "city": "Utrecht" }]);
+    let job = transform("workable:huggingface", "huggingface", remote_local).unwrap();
+    assert_eq!(job.eligibility.workplace, Workplace::Remote);
+    assert_eq!(job.eligibility.countries, ["NL"]);
+
+    let mut remote_desc = jobs().remove(0);
+    remote_desc["locations"] =
+        json!([{ "country": "Nederland", "countryCode": "NL", "city": "Utrecht" }]);
+    remote_desc["description"] = json!("<p>Fully remote, based in Germany.</p>");
+    let job = transform("workable:huggingface", "huggingface", remote_desc).unwrap();
+    assert_eq!(job.eligibility.countries, ["DE"]);
+}
