@@ -258,7 +258,7 @@ pub fn transform(source_id: &str, company: &str, raw: Value) -> anyhow::Result<N
     }
 
     let description_md = html_to_md(Some(&html))?;
-    let eligibility = match mode {
+    let mut eligibility = match mode {
         Some(Workplace::Remote) => {
             let stated = format!("{}\n{}", item.name, description_md.as_deref().unwrap_or(""));
             crate::remote_listed("SmartRecruiters", &text, &stated, true)
@@ -270,6 +270,16 @@ pub fn transform(source_id: &str, company: &str, raw: Value) -> anyhow::Result<N
         Some(_) => eligibility_from_text(&text, Some(false)),
         None => eligibility_from_text(&text, None),
     };
+    if !eligibility.names_places()
+        && eligibility.elsewhere != loker_core::model::Elsewhere::Open
+        && let Some(code) = item
+            .location
+            .as_ref()
+            .and_then(|l| l.country.as_deref())
+            .and_then(crate::alpha2)
+    {
+        eligibility.countries.push(code);
+    }
 
     let label = |l: &Option<Label>| {
         l.as_ref()

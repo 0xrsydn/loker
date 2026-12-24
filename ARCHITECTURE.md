@@ -468,7 +468,10 @@ Combinator's 429.
   Workable: places the title or description names win and "worldwide" opens
   it. Otherwise, unlike Workable's, its listed place is the limit (`open`
   when the posting hints so): labellers called 198 of 200 verdicts for
-  viewers outside it no (`eval/eligibility`, sets `ats` to `ats3`). Pay is a
+  viewers outside it no (`eval/eligibility`, sets `ats` to `ats3`).
+  Structured `country_code` fields on `locations[]` (or the offer) fill in
+  countries when localized names (`Nederland`, `Deutschland`) don't parse as
+  English text. Pay is a
   min, max,
   currency and period when given; `close_at` is the expiry. The canonical
   URL is the offer's careers page, often on the company's own domain.
@@ -485,7 +488,8 @@ Combinator's 429.
   span several. A company's own work-mode field ("Job Location", "Work
   Model", "Home based?", "Remote Eligible") wins over the location's
   `remote` and `hybrid` flags, which it often contradicts. A remote posting
-  takes the same rule as a remote Recruitee offer.
+  takes the same rule as a remote Recruitee offer, and `location.country`
+  fills in the ISO country code when the text doesn't resolve.
 - *Remote OK:* the first array element is a legal notice. Salaries are USD a
   year, 0 means not given, and the pay bounds drop junk values.
 - *We Work Remotely:* RSS. The all-jobs feed holds only about ten of each

@@ -248,3 +248,43 @@ fn greenhouse_reads_metadata_and_offices_without_turning_an_hq_into_a_limit() {
     let job = loker_sources::job_from_raw(&gh, null_fields, None, None).unwrap();
     assert_eq!(job.eligibility.countries, ["DE"]);
 }
+
+#[test]
+fn recruitee_and_smartrecruiters_fall_back_to_structured_country_codes() {
+    use loker_core::model::Workplace;
+    let rec = Source::parse("recruitee:acme").unwrap();
+    let dutch = serde_json::json!({
+        "id": 1,
+        "title": "Monteur",
+        "country_code": "NL",
+        "on_site": true,
+        "locations": [{ "city": "Maastricht", "country": "Nederland", "country_code": "NL" }],
+        "description": "<p>Werk.</p>"
+    });
+    let job = loker_sources::job_from_raw(&rec, dutch, None, None).unwrap();
+    assert_eq!(job.eligibility.workplace, Workplace::Onsite);
+    assert_eq!(job.eligibility.countries, ["NL"]);
+
+    let mixed = serde_json::json!({
+        "id": 2,
+        "title": "Examinator",
+        "country_code": "NL",
+        "remote": true,
+        "on_site": true,
+        "locations": [{ "city": "Assen", "country": "Nederland", "country_code": "NL" }],
+        "description": "<p>Werk.</p>"
+    });
+    let job = loker_sources::job_from_raw(&rec, mixed, None, None).unwrap();
+    assert_eq!(job.eligibility.workplace, Workplace::Unknown);
+    assert_eq!(job.eligibility.countries, ["NL"]);
+
+    let sr = Source::parse("smartrecruiters:acme").unwrap();
+    let kosovo = serde_json::json!({
+        "id": "1",
+        "name": "Engineer",
+        "location": { "city": "Pristina", "country": "xk", "fullLocation": "Pristina, Pristina, Kosovo" },
+        "jobAd": { "sections": { "jobDescription": { "title": "", "text": "<p>Build.</p>" } } }
+    });
+    let job = loker_sources::job_from_raw(&sr, kosovo, None, None).unwrap();
+    assert_eq!(job.eligibility.countries, ["XK"]);
+}

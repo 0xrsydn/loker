@@ -274,15 +274,27 @@ fn place_country(option: &str) -> Option<String> {
     let parts: Vec<&str> = option.split(',').map(str::trim).collect();
     let last = *parts.last()?;
     if last.len() == 2 && last.chars().all(|c| c.is_ascii_uppercase()) {
-        return country::to_alpha2(last).map(String::from);
+        if let Some(c) = country::to_alpha2(last) {
+            return Some(c.to_string());
+        }
+        if parts.len() >= 2
+            && let Some(c) = country::code_after_place(last, None)
+        {
+            return Some(c.to_string());
+        }
     }
-    parts
+    if let Some(c) = parts
         .iter()
         .rev()
         .find_map(|p| match normalize::place(&p.to_lowercase()) {
             Some(Place::Country(c) | Place::City(c)) => Some(c.to_string()),
             _ => None,
         })
+    {
+        return Some(c);
+    }
+    let parsed = normalize::eligibility_from_text(option, None);
+    (parsed.countries.len() == 1).then(|| parsed.countries[0].clone())
 }
 
 fn visa_of(job: &Value) -> Option<Visa> {
@@ -594,6 +606,9 @@ mod tests {
                 &["US"],
             ),
             ("New York, NY, US", Onsite, Elsewhere::Excluded, &["US"]),
+            ("New York City, NY", Onsite, Elsewhere::Excluded, &["US"]),
+            ("Lehi, UT", Onsite, Elsewhere::Excluded, &["US"]),
+            ("Warsaw Office", Onsite, Elsewhere::Excluded, &["PL"]),
             ("Noida, Uttar Pradesh", Onsite, Elsewhere::Excluded, &["IN"]),
             ("Munich, Germany", Onsite, Elsewhere::Excluded, &["DE"]),
             (

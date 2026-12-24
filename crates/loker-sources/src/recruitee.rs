@@ -34,6 +34,7 @@ struct Item {
     description: Option<String>,
     requirements: Option<String>,
     location: Option<String>,
+    country_code: Option<String>,
     #[serde(default)]
     locations: Vec<Location>,
     #[serde(default)]
@@ -56,6 +57,7 @@ struct Location {
     city: Option<String>,
     name: Option<String>,
     country: Option<String>,
+    country_code: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -100,7 +102,7 @@ pub fn transform(source_id: &str, board: &str, raw: Value) -> anyhow::Result<New
     }
     let description_md = html_to_md(Some(&html))?;
 
-    let eligibility = if item.remote && (item.hybrid || item.on_site) {
+    let mut eligibility = if item.remote && (item.hybrid || item.on_site) {
         eligibility_from_text(&text, None)
     } else if item.remote {
         let stated = format!(
@@ -119,6 +121,34 @@ pub fn transform(source_id: &str, board: &str, raw: Value) -> anyhow::Result<New
     } else {
         eligibility_from_text(&text, None)
     };
+    let mut structured_codes: Vec<String> = item
+        .locations
+        .iter()
+        .filter_map(|l| l.country_code.as_deref().and_then(crate::alpha2))
+        .collect();
+    if structured_codes.is_empty()
+        && let Some(code) = item.country_code.as_deref().and_then(crate::alpha2)
+    {
+        structured_codes.push(code);
+    }
+    let pure_remote = item.remote && !item.hybrid && !item.on_site;
+    let fill_codes = !structured_codes.is_empty()
+        && (!pure_remote
+            || (!eligibility.names_places()
+                && eligibility.elsewhere != loker_core::model::Elsewhere::Open));
+    if fill_codes {
+        let had_places = eligibility.names_places();
+        eligibility.countries.extend(structured_codes);
+        eligibility.countries.sort();
+        eligibility.countries.dedup();
+        if !had_places && eligibility.workplace == Workplace::Unknown {
+            eligibility.confidence = 0.5;
+            eligibility.evidence = Some(format!(
+                "Recruitee country_code: {}",
+                eligibility.countries.join(", ")
+            ));
+        }
+    }
 
     Ok(NewJob {
         source_id: source_id.into(),
