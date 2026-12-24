@@ -291,12 +291,136 @@ fn recruitee_and_smartrecruiters_fall_back_to_structured_country_codes() {
     assert_eq!(job.eligibility.countries, ["NL"]);
 
     let sr = Source::parse("smartrecruiters:acme").unwrap();
-    let kosovo = serde_json::json!({
+    let reunion = serde_json::json!({
         "id": "1",
         "name": "Engineer",
-        "location": { "city": "Pristina", "country": "xk", "fullLocation": "Pristina, Pristina, Kosovo" },
+        "location": { "city": "Saint-Denis", "country": "re", "fullLocation": "Saint-Denis, Saint-Denis" },
         "jobAd": { "sections": { "jobDescription": { "title": "", "text": "<p>Build.</p>" } } }
     });
-    let job = loker_sources::job_from_raw(&sr, kosovo, None, None).unwrap();
-    assert_eq!(job.eligibility.countries, ["XK"]);
+    let job = loker_sources::job_from_raw(&sr, reunion, None, None).unwrap();
+    assert_eq!(job.eligibility.countries, ["RE"]);
+}
+
+#[test]
+fn adapters_only_store_real_iso_country_codes() {
+    let cases: &[(&str, serde_json::Value, &[&str])] = &[
+        (
+            "lever:acme",
+            serde_json::json!({
+                "id": "l1", "text": "Eng", "hostedUrl": "https://jobs.lever.co/acme/l1",
+                "workplaceType": "onsite", "country": "XX",
+                "categories": { "location": "Unknownville" }
+            }),
+            &[],
+        ),
+        (
+            "lever:acme",
+            serde_json::json!({
+                "id": "l2", "text": "Eng", "hostedUrl": "https://jobs.lever.co/acme/l2",
+                "workplaceType": "onsite", "country": "EU",
+                "categories": { "location": "Unknownville" }
+            }),
+            &[],
+        ),
+        (
+            "lever:acme",
+            serde_json::json!({
+                "id": "l3", "text": "Eng", "hostedUrl": "https://jobs.lever.co/acme/l3",
+                "workplaceType": "onsite", "country": "uk",
+                "categories": { "location": "Unknownville" }
+            }),
+            &["GB"],
+        ),
+        (
+            "recruitee:acme",
+            serde_json::json!({
+                "id": 10, "title": "Eng", "country_code": "EU", "on_site": true,
+                "locations": [{ "city": "Unknownville", "country_code": "XX" }],
+                "description": "<p>Build.</p>"
+            }),
+            &[],
+        ),
+        (
+            "recruitee:acme",
+            serde_json::json!({
+                "id": 11, "title": "Eng", "country_code": "uk", "on_site": true,
+                "locations": [{ "city": "Unknownville", "country_code": "UK" }],
+                "description": "<p>Build.</p>"
+            }),
+            &["GB"],
+        ),
+        (
+            "smartrecruiters:acme",
+            serde_json::json!({
+                "id": "s1", "name": "Eng",
+                "location": { "city": "Unknownville", "country": "XX", "fullLocation": "Unknownville" },
+                "jobAd": { "sections": { "jobDescription": { "title": "", "text": "<p>Build.</p>" } } }
+            }),
+            &[],
+        ),
+        (
+            "smartrecruiters:acme",
+            serde_json::json!({
+                "id": "s2", "name": "Eng",
+                "location": { "city": "Unknownville", "country": "EU", "fullLocation": "Unknownville" },
+                "jobAd": { "sections": { "jobDescription": { "title": "", "text": "<p>Build.</p>" } } }
+            }),
+            &[],
+        ),
+        (
+            "workable:acme",
+            serde_json::json!({
+                "shortcode": "W1", "title": "Eng", "url": "https://apply.workable.com/j/W1",
+                "telecommuting": false,
+                "locations": [{ "city": "Unknownville", "countryCode": "XX" }],
+                "description": "<p>Build.</p>"
+            }),
+            &[],
+        ),
+        (
+            "workable:acme",
+            serde_json::json!({
+                "shortcode": "W2", "title": "Eng", "url": "https://apply.workable.com/j/W2",
+                "telecommuting": false,
+                "locations": [{ "city": "Unknownville", "countryCode": "EU" }],
+                "description": "<p>Build.</p>"
+            }),
+            &[],
+        ),
+        (
+            "workable:acme",
+            serde_json::json!({
+                "shortcode": "W3", "title": "Eng", "url": "https://apply.workable.com/j/W3",
+                "telecommuting": false,
+                "locations": [{ "city": "Unknownville", "countryCode": "UK" }],
+                "description": "<p>Build.</p>"
+            }),
+            &["GB"],
+        ),
+        (
+            "workable",
+            serde_json::json!({
+                "id": "w4", "url": "https://jobs.workable.com/view/w4/eng", "title": "Eng",
+                "company": { "title": "Acme" }, "workplace": "remote",
+                "locations": ["TELECOMMUTE"], "location": { "countryCode": "XX" },
+                "description": "<p>Build.</p>"
+            }),
+            &[],
+        ),
+        (
+            "workable",
+            serde_json::json!({
+                "id": "w5", "url": "https://jobs.workable.com/view/w5/eng", "title": "Eng",
+                "company": { "title": "Acme" }, "workplace": "remote",
+                "locations": ["TELECOMMUTE"], "location": { "countryCode": "EU" },
+                "description": "<p>Build.</p>"
+            }),
+            &[],
+        ),
+    ];
+    for (src_id, raw, want) in cases {
+        let src = Source::parse(src_id).unwrap();
+        let job = loker_sources::job_from_raw(&src, raw.clone(), None, None).unwrap();
+        assert_eq!(job.eligibility.countries, *want, "{src_id} {raw}");
+    }
 }

@@ -161,11 +161,7 @@ impl Source {
 
     pub fn posting_country(&self, raw: &Value) -> Option<String> {
         match self {
-            Source::Lever(_) => raw
-                .get("country")
-                .and_then(Value::as_str)
-                .filter(|c| c.len() == 2 && c.chars().all(|ch| ch.is_ascii_alphabetic()))
-                .map(str::to_uppercase),
+            Source::Lever(_) => raw.get("country").and_then(Value::as_str).and_then(alpha2),
             Source::Recruitee(_) => raw
                 .get("country_code")
                 .and_then(Value::as_str)
@@ -1157,7 +1153,10 @@ fn remote_listed(board: &str, place: &str, description: &str, place_limits: bool
 }
 
 fn alpha2(code: &str) -> Option<String> {
-    (code.len() == 2 && code.chars().all(|c| c.is_ascii_alphabetic())).then(|| code.to_uppercase())
+    let code = code.trim();
+    (code.len() == 2 && code.chars().all(|c| c.is_ascii_alphabetic()))
+        .then(|| loker_core::country::to_alpha2(code).map(str::to_string))
+        .flatten()
 }
 
 fn host_url(host: &str, path: &str) -> String {

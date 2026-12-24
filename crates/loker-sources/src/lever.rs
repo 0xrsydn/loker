@@ -104,9 +104,9 @@ pub fn transform(source_id: &str, site: &str, raw: Value) -> anyhow::Result<NewJ
     let physical = matches!(eligibility.scope(), Scope::Onsite | Scope::Hybrid);
     if physical
         && eligibility.countries.is_empty()
-        && let Some(c) = item.country.filter(|c| c.len() == 2)
+        && let Some(c) = item.country.as_deref().and_then(crate::alpha2)
     {
-        eligibility.countries = vec![c.to_uppercase()];
+        eligibility.countries = vec![c];
     }
 
     let mut html = item.description.unwrap_or_default();

@@ -76,9 +76,9 @@ pub fn transform(raw: Value) -> anyhow::Result<NewJob> {
         .map(str::to_owned)
         .collect();
     if places.is_empty()
-        && let Some(c) = raw
-            .get("location")
-            .and_then(|l| s(l, "countryName").or_else(|| s(l, "countryCode")))
+        && let Some(c) = raw.get("location").and_then(|l| {
+            s(l, "countryName").or_else(|| s(l, "countryCode").and_then(|c| crate::alpha2(&c)))
+        })
     {
         places.push(c);
     }

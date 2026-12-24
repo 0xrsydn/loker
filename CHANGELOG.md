@@ -57,7 +57,9 @@ the CLI commands and flags, the MCP tools, the JSON contract in `schema/v1/`
 - Recruitee, SmartRecruiters, Workable and Y Combinator now fall back to
   structured country/state codes (`country_code`, `countryCode`,
   `location.country`, US state codes) when localized country names or office
-  labels do not parse as English text.
+  labels do not parse as English text, accepting only valid ISO 3166-1 alpha-2
+  codes (mapping `UK` to `GB` and rejecting non-country codes such as `XX` or
+  `EU`).
 
 ## [0.1.1] - 2026-12-20
 
