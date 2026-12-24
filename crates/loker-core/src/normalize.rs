@@ -630,6 +630,37 @@ const WRAPPER_PREFIXES: &[&str] = &[
     "based in ",
 ];
 
+fn strip_wrapper(s: &str) -> &str {
+    let mut s = s;
+    for prefix in WRAPPER_PREFIXES {
+        if let Some(rest) = s.strip_prefix(prefix) {
+            let rest = rest.trim();
+            if !rest.is_empty() {
+                s = rest;
+                break;
+            }
+        }
+    }
+    for suffix in [
+        "(remote)",
+        "(hybrid)",
+        "(onsite)",
+        "(on-site)",
+        "(in-office)",
+        "(full-time)",
+        "(part-time)",
+    ] {
+        if let Some(rest) = s.strip_suffix(suffix) {
+            let rest = rest.trim();
+            if !rest.is_empty() {
+                s = rest;
+                break;
+            }
+        }
+    }
+    s
+}
+
 fn joined_places(p: &str) -> Vec<Place> {
     if p.contains('-') {
         let segs: Vec<&str> = p
@@ -734,12 +765,9 @@ pub fn eligibility_from_text(text: &str, remote: Option<bool>) -> Eligibility {
             let comma_chunks: Vec<&str> = group.split(',').collect();
             let mut ci = 0;
             while ci < comma_chunks.len() {
+                let first_chunk = strip_wrapper(comma_chunks[ci].trim());
                 if ci + 1 < comma_chunks.len() {
-                    let joined = format!(
-                        "{}, {}",
-                        comma_chunks[ci].trim(),
-                        comma_chunks[ci + 1].trim()
-                    );
+                    let joined = format!("{first_chunk}, {}", comma_chunks[ci + 1].trim());
                     if country::to_alpha2(&joined).is_some() {
                         has_place_text = true;
                         parts.push(joined);
@@ -747,7 +775,7 @@ pub fn eligibility_from_text(text: &str, remote: Option<bool>) -> Eligibility {
                         continue;
                     }
                 }
-                let chunk = comma_chunks[ci].trim();
+                let chunk = first_chunk;
                 if !chunk.is_empty() && country::to_alpha2(chunk).is_some() {
                     has_place_text = true;
                     parts.push(chunk.to_string());
@@ -761,7 +789,7 @@ pub fn eligibility_from_text(text: &str, remote: Option<bool>) -> Eligibility {
                     .flat_map(|p| p.split("- "))
                     .flat_map(|p| p.split(" -"))
                 {
-                    let trimmed = sub.trim();
+                    let trimmed = strip_wrapper(sub.trim());
                     if !trimmed.is_empty() && country::to_alpha2(trimmed).is_some() {
                         has_place_text = true;
                         parts.push(trimmed.to_string());
