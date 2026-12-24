@@ -466,6 +466,9 @@ pub fn job_from_raw(
     remote: Option<bool>,
 ) -> anyhow::Result<NewJob> {
     let posting_country = source.posting_country(&raw);
+    let ashby_fallback = matches!(source, Source::Ashby(_))
+        .then(|| ashby::fallback_postal_places(&raw))
+        .flatten();
     let mut job = source.transform(raw)?;
     if let Some(name) = company {
         job.company = name.to_string();
@@ -478,17 +481,31 @@ pub fn job_from_raw(
     }
     normalize::tidy(&mut job);
     let remote_board = source.remote_only() || remote == Some(true);
-    loker_core::eligibility_text::narrow(
-        &mut job.eligibility,
-        job.description_md.as_deref().unwrap_or(""),
-        remote_board,
-    );
+    let description = job.description_md.as_deref().unwrap_or("");
+    loker_core::eligibility_text::narrow(&mut job.eligibility, description, remote_board);
     if job.eligibility.workplace == Workplace::Remote
-        && job.eligibility.scope() == Scope::Unknown
-        && names_a_place(job.eligibility.raw.as_deref().unwrap_or(""))
-        && let Some(country) = posting_country
+        && !job.eligibility.names_places()
+        && job.eligibility.elsewhere != Elsewhere::Open
     {
-        job.eligibility.countries = vec![country];
+        if let Some(found) = ashby_fallback {
+            job.eligibility.countries = found.countries;
+            job.eligibility.regions = found.regions;
+            let wider = eligibility_text::open_wider(description);
+            job.eligibility.elsewhere = if wider {
+                Elsewhere::Open
+            } else {
+                Elsewhere::NotStated
+            };
+            job.eligibility.confidence = 0.4;
+            job.eligibility.evidence = Some(format!(
+                "Ashby postalAddress lists {}; location does not name a place (may be the employer's address, not a limit)",
+                found.labels.join(", ")
+            ));
+        } else if names_a_place(job.eligibility.raw.as_deref().unwrap_or(""))
+            && let Some(country) = posting_country
+        {
+            job.eligibility.countries = vec![country];
+        }
     }
     Ok(job)
 }

@@ -77,3 +77,67 @@ fn a_smartrecruiters_work_mode_field_wins_over_the_location_flags() {
         assert_eq!(wire["workplace"], workplace, "{field:?}: {wire}");
     }
 }
+
+#[test]
+fn ashby_reads_postal_addresses_without_turning_a_remote_address_into_a_limit() {
+    use loker_core::model::{Elsewhere, Workplace};
+    let ashby = Source::parse("ashby:acme").unwrap();
+
+    let harvey = serde_json::json!({
+        "id": "1",
+        "title": "Engineer",
+        "location": "Remote",
+        "workplaceType": "Remote",
+        "address": { "postalAddress": { "addressCountry": "United States" } },
+        "jobUrl": "https://jobs.ashbyhq.com/acme/1",
+        "descriptionHtml": "<p>Build things.</p>"
+    });
+    let job = loker_sources::job_from_raw(&ashby, harvey, None, None).unwrap();
+    assert_eq!(job.eligibility.workplace, Workplace::Remote);
+    assert_eq!(job.eligibility.countries, ["US"]);
+    assert_eq!(job.eligibility.elsewhere, Elsewhere::NotStated);
+
+    let desc_wins = serde_json::json!({
+        "id": "2",
+        "title": "SDR - Australia",
+        "location": "Remote",
+        "workplaceType": "Remote",
+        "address": { "postalAddress": { "addressLocality": "San Francisco", "addressCountry": "United States" } },
+        "jobUrl": "https://jobs.ashbyhq.com/acme/2",
+        "descriptionHtml": "<p>Work remotely in Australia.</p>"
+    });
+    let job = loker_sources::job_from_raw(&ashby, desc_wins, None, None).unwrap();
+    assert_eq!(job.eligibility.workplace, Workplace::Remote);
+    assert_eq!(job.eligibility.countries, ["AU"]);
+    assert_eq!(job.eligibility.elsewhere, Elsewhere::Excluded);
+
+    let nooks = serde_json::json!({
+        "id": "3",
+        "title": "Support Engineer",
+        "location": "Pacific Time Zone",
+        "workplaceType": "Remote",
+        "address": { "postalAddress": { "addressCountry": "United States" } },
+        "jobUrl": "https://jobs.ashbyhq.com/acme/3",
+        "descriptionHtml": "<p>Support customers.</p>"
+    });
+    let job = loker_sources::job_from_raw(&ashby, nooks, None, None).unwrap();
+    assert_eq!(job.eligibility.workplace, Workplace::Remote);
+    assert_eq!(job.eligibility.countries, ["US"]);
+    assert_eq!(job.eligibility.elsewhere, Elsewhere::Excluded);
+
+    let hybrid_sec = serde_json::json!({
+        "id": "4",
+        "title": "Engineer",
+        "location": "SF Office",
+        "workplaceType": "Hybrid",
+        "address": { "postalAddress": { "addressLocality": "San Francisco", "addressCountry": "USA" } },
+        "secondaryLocations": [
+            { "location": "Espoo", "address": { "postalAddress": { "addressLocality": "Espoo", "addressCountry": "Finland" } } }
+        ],
+        "jobUrl": "https://jobs.ashbyhq.com/acme/4",
+        "descriptionHtml": "<p>Hybrid role.</p>"
+    });
+    let job = loker_sources::job_from_raw(&ashby, hybrid_sec, None, None).unwrap();
+    assert_eq!(job.eligibility.workplace, Workplace::Hybrid);
+    assert_eq!(job.eligibility.countries, ["FI", "US"]);
+}

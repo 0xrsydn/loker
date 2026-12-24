@@ -18,6 +18,9 @@ the CLI commands and flags, the MCP tools, the JSON contract in `schema/v1/`
   `AMER` / `NAMER` / `UAE` / UK nation names, employment-type and office
   qualifiers (`US Full-time`, `New York Office`), and workplace words
   (`Hybrid`, `In-Office`, `Home based`, `Distributed`).
+- Ashby postings now read `address.postalAddress` and per-secondary-location
+  addresses when a location string does not resolve to a place, keeping
+  `elsewhere` as `not_stated` when a remote posting states only `"Remote"`.
 
 ## [0.1.1] - 2026-12-20
 

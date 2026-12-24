@@ -419,7 +419,13 @@ status never is (a 404 for a missing board is an answer), except Y
 Combinator's 429.
 
 - *Ashby:* unlisted postings (`isListed: false`) are reachable by link only,
-  so they are skipped.
+  so they are skipped. When a primary or secondary `location` string doesn't
+  resolve to a place, the adapter reads its `address.postalAddress`
+  (`addressCountry`, else region or locality). For a remote posting whose
+  `location` names no place at all ("Remote"), the description runs first and
+  `postalAddress` only fills in afterwards with `elsewhere: not_stated` (or
+  `open` when the description hints so), since a remote location's postal
+  address is sometimes the employer's own country rather than a limit.
 - *Greenhouse:* the canonical URL is built from board and id, because
   `absolute_url` varies (an EU host, a careers page with `?gh_jid=`). The
   description arrives as escaped HTML.
