@@ -3,9 +3,19 @@ use isocountry::CountryCode;
 const ALIASES: &[(&str, &str)] = &[
     ("united states", "US"),
     ("usa", "US"),
+    ("u.s.", "US"),
+    ("u.s", "US"),
+    ("u.s.a.", "US"),
     ("united kingdom", "GB"),
     ("uk", "GB"),
+    ("u.k.", "GB"),
+    ("great britain", "GB"),
+    ("britain", "GB"),
+    ("korea", "KR"),
     ("south korea", "KR"),
+    ("republic of korea", "KR"),
+    ("korea, republic of", "KR"),
+    ("korea, south", "KR"),
     ("north korea", "KP"),
     ("vietnam", "VN"),
     ("russia", "RU"),
@@ -18,24 +28,72 @@ const ALIASES: &[(&str, &str)] = &[
     ("czech republic", "CZ"),
     ("turkey", "TR"),
     ("türkiye", "TR"),
+    ("turkiye", "TR"),
     ("ivory coast", "CI"),
     ("palestine", "PS"),
+    ("palestinian territories", "PS"),
     ("macau", "MO"),
     ("hong kong", "HK"),
+    ("hong kong sar", "HK"),
+    ("hong kong sar china", "HK"),
+    ("mainland china", "CN"),
     ("brunei", "BN"),
     ("cape verde", "CV"),
     ("swaziland", "SZ"),
+    ("eswatini", "SZ"),
     ("micronesia", "FM"),
+    ("micronesia, federated states of", "FM"),
     ("democratic republic of the congo", "CD"),
+    ("democratic republic of congo", "CD"),
+    ("congo, the democratic republic of the", "CD"),
+    ("congo, democratic republic of the", "CD"),
+    ("congo - kinshasa", "CD"),
     ("dr congo", "CD"),
+    ("drc", "CD"),
     ("republic of the congo", "CG"),
+    ("congo - brazzaville", "CG"),
     ("uae", "AE"),
+    ("u.a.e.", "AE"),
+    ("ksa", "SA"),
     ("brasil", "BR"),
     ("reunion", "RE"),
     ("cote d'ivoire", "CI"),
     ("cote divoire", "CI"),
+    ("curacao", "CW"),
+    ("méxico", "MX"),
+    ("north macedonia", "MK"),
+    ("bosnia", "BA"),
+    ("bosnia & herzegovina", "BA"),
+    ("trinidad & tobago", "TT"),
+    ("vatican city", "VA"),
+    ("holy see (vatican city state)", "VA"),
+    ("republic of ireland", "IE"),
+    ("slovak republic", "SK"),
+    ("east timor", "TL"),
+    ("myanmar (burma)", "MM"),
+    ("burma", "MM"),
     ("virgin islands, british", "VG"),
     ("british virgin islands", "VG"),
+    ("virgin islands, u.s.", "VI"),
+    ("u.s. virgin islands", "VI"),
+    ("us virgin islands", "VI"),
+    ("holland", "NL"),
+    ("nederland", "NL"),
+    ("deutschland", "DE"),
+    ("allemagne", "DE"),
+    ("españa", "ES"),
+    ("italia", "IT"),
+    ("polska", "PL"),
+    ("österreich", "AT"),
+    ("schweiz", "CH"),
+    ("suisse", "CH"),
+    ("belgique", "BE"),
+    ("belgië", "BE"),
+    ("sverige", "SE"),
+    ("danmark", "DK"),
+    ("norge", "NO"),
+    ("suomi", "FI"),
+    ("frankreich", "FR"),
 ];
 
 pub fn to_alpha2(name: &str) -> Option<&'static str> {
@@ -54,15 +112,22 @@ pub fn to_alpha2(name: &str) -> Option<&'static str> {
     {
         return Some(c.alpha2());
     }
-    if let Some((_, code)) = ALIASES.iter().find(|(a, _)| a.eq_ignore_ascii_case(n)) {
+    let folded: Option<String> = (!n.is_ascii()).then(|| n.to_lowercase().replace('’', "'"));
+    let matches = |candidate: &str| match &folded {
+        Some(f) => candidate.to_lowercase() == *f,
+        None => candidate.eq_ignore_ascii_case(n),
+    };
+    if let Some((_, code)) = ALIASES.iter().find(|(a, _)| matches(a)) {
         return Some(code);
     }
-    CountryCode::iter()
-        .find(|c| {
-            let full = c.name();
-            full.eq_ignore_ascii_case(n) || short_name(full).eq_ignore_ascii_case(n)
-        })
-        .map(|c| c.alpha2())
+    if let Some(c) = CountryCode::iter().find(|c| matches(c.name())) {
+        return Some(c.alpha2());
+    }
+    let mut shorts = CountryCode::iter().filter(|c| matches(short_name(c.name())));
+    match (shorts.next(), shorts.next()) {
+        (Some(c), None) => Some(c.alpha2()),
+        _ => None,
+    }
 }
 
 fn short_name(full: &str) -> &str {

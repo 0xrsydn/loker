@@ -216,3 +216,112 @@ fn stated_location_shapes_and_workplace_words() {
         loker_core::model::Scope::Worldwide
     );
 }
+
+#[test]
+fn iso_names_ambiguous_shorts_and_aliases() {
+    use loker_core::country::to_alpha2;
+    let name_cases: &[(&str, Option<&str>)] = &[
+        ("Korea", Some("KR")),
+        ("Korea, Republic of", Some("KR")),
+        ("Korea (Republic of)", Some("KR")),
+        ("Republic of Korea", Some("KR")),
+        ("Korea, South", Some("KR")),
+        ("North Korea", Some("KP")),
+        ("Korea (Democratic People's Republic of)", Some("KP")),
+        ("Congo (Democratic Republic of the)", Some("CD")),
+        ("Congo, The Democratic Republic of the", Some("CD")),
+        ("Democratic Republic of Congo", Some("CD")),
+        ("Congo - Kinshasa", Some("CD")),
+        ("DRC", Some("CD")),
+        ("Congo", Some("CG")),
+        ("Congo - Brazzaville", Some("CG")),
+        ("Virgin Islands (U.S.)", Some("VI")),
+        ("Virgin Islands, U.S.", Some("VI")),
+        ("U.S. Virgin Islands", Some("VI")),
+        ("Virgin Islands (British)", Some("VG")),
+        ("Virgin Islands, British", Some("VG")),
+        ("British Virgin Islands", Some("VG")),
+        ("Virgin Islands", None),
+        ("North Macedonia", Some("MK")),
+        ("Bosnia", Some("BA")),
+        ("Bosnia & Herzegovina", Some("BA")),
+        ("Vatican City", Some("VA")),
+        ("Holy See (Vatican City State)", Some("VA")),
+        ("Eswatini", Some("SZ")),
+        ("Micronesia, Federated States of", Some("FM")),
+        ("Great Britain", Some("GB")),
+        ("Britain", Some("GB")),
+        ("U.K.", Some("GB")),
+        ("U.S.", Some("US")),
+        ("U.S.A.", Some("US")),
+        ("U.A.E.", Some("AE")),
+        ("KSA", Some("SA")),
+        ("Hong Kong SAR", Some("HK")),
+        ("Hong Kong SAR China", Some("HK")),
+        ("Mainland China", Some("CN")),
+        ("Republic of Ireland", Some("IE")),
+        ("Slovak Republic", Some("SK")),
+        ("Palestinian Territories", Some("PS")),
+        ("East Timor", Some("TL")),
+        ("Myanmar (Burma)", Some("MM")),
+        ("Burma", Some("MM")),
+        ("Trinidad & Tobago", Some("TT")),
+        ("Turkiye", Some("TR")),
+        ("Curacao", Some("CW")),
+        ("Côte d’Ivoire", Some("CI")),
+        ("México", Some("MX")),
+        ("Holland", Some("NL")),
+        ("Deutschland", Some("DE")),
+        ("España", Some("ES")),
+        ("Italia", Some("IT")),
+        ("Polska", Some("PL")),
+        ("Österreich", Some("AT")),
+        ("Schweiz", Some("CH")),
+        ("Suisse", Some("CH")),
+        ("Belgique", Some("BE")),
+        ("België", Some("BE")),
+        ("Nederland", Some("NL")),
+        ("Sverige", Some("SE")),
+        ("Danmark", Some("DK")),
+        ("Norge", Some("NO")),
+        ("Suomi", Some("FI")),
+        ("Frankreich", Some("FR")),
+        ("Allemagne", Some("DE")),
+    ];
+    for &(name, want) in name_cases {
+        assert_eq!(to_alpha2(name), want, "{name:?}");
+    }
+
+    let text_cases: &[(&str, &[&str])] = &[
+        ("Korea", &["KR"]),
+        ("Korea (Republic of)", &["KR"]),
+        ("Seoul, Seoul, Korea, republic of", &["KR"]),
+        (
+            "Kinshasa, Kinshasa, Congo (Democratic Republic of the)",
+            &["CD"],
+        ),
+        ("Congo, The Democratic Republic of the", &["CD"]),
+        ("Virgin Islands (U.S.)", &["VI"]),
+        ("Virgin Islands, U.S.", &["VI"]),
+        ("Virgin Islands (British)", &["VG"]),
+        ("Holy See (Vatican City State)", &["VA"]),
+        ("Micronesia, Federated States of", &["FM"]),
+        ("Bolivia (Plurinational State of)", &["BO"]),
+        ("Moldova (Republic of)", &["MD"]),
+        ("Congo - Kinshasa", &["CD"]),
+        ("Congo - Brazzaville", &["CG"]),
+        ("North Macedonia; Bosnia", &["BA", "MK"]),
+    ];
+    for &(text, want) in text_cases {
+        let e = eligibility_from_text(text, Some(true));
+        assert_eq!(e.countries, want, "{text:?}: {e:?}");
+    }
+    assert_eq!(
+        eligibility_from_text("Bolivia (Plurinational State of)", Some(true)).evidence,
+        None
+    );
+    assert_eq!(
+        eligibility_from_text("Moldova (Republic of)", Some(true)).evidence,
+        None
+    );
+}

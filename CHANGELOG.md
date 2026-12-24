@@ -13,6 +13,14 @@ the CLI commands and flags, the MCP tools, the JSON contract in `schema/v1/`
 
 ### Fixed
 
+- Country name resolution no longer picks an arbitrary first ISO entry on
+  ambiguous short names (`Korea` resolves to `KR`, bare `Virgin Islands` is
+  not read as `VG`), keeps comma- and parenthesis-qualified ISO names intact
+  (`Korea (Republic of)`, `Korea, Republic of`, `Congo (Democratic Republic of
+  the)`, `Virgin Islands (U.S.)`, `Holy See (Vatican City State)`), and adds
+  missing country aliases (`North Macedonia`, `Bosnia`, `Vatican City`,
+  `Eswatini`, `Great Britain`, `U.K.`, `U.S.A.`, `KSA`, `DRC`, `Hong Kong SAR`,
+  `Holland`, and common native European names).
 - Location text parsing handles `The <country>` articles (`The Netherlands`,
   `The Philippines`), `Country - City` / `Code - City` / `+` separators,
   `AMER` / `NAMER` / `UAE` / UK nation names, employment-type and office

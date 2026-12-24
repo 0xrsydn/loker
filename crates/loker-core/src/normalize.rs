@@ -637,33 +637,65 @@ pub fn eligibility_from_text(text: &str, remote: Option<bool>) -> Eligibility {
     let mut has_place_text = false;
     for group in lower.split([';', '/', '|', '+']) {
         let mut parts: Vec<String> = Vec::new();
-        for part in group
-            .split([',', '(', ')'])
-            .flat_map(|p| p.split(" or "))
-            .flat_map(|p| p.split(" - "))
-            .flat_map(|p| p.split(" – "))
-            .flat_map(|p| p.split(" — "))
-        {
-            let mut p = part
-                .trim()
-                .trim_matches(|c: char| c == '-' || c == '–' || c == '—')
-                .trim()
-                .to_string();
-            if WORLDWIDE.contains(&p.as_str()) {
-                worldwide = true;
+        let comma_chunks: Vec<&str> = group.split(',').collect();
+        let mut ci = 0;
+        while ci < comma_chunks.len() {
+            if ci + 1 < comma_chunks.len() {
+                let joined = format!(
+                    "{}, {}",
+                    comma_chunks[ci].trim(),
+                    comma_chunks[ci + 1].trim()
+                );
+                if country::to_alpha2(&joined).is_some() {
+                    has_place_text = true;
+                    parts.push(joined);
+                    ci += 2;
+                    continue;
+                }
+            }
+            let chunk = comma_chunks[ci].trim();
+            if !chunk.is_empty() && country::to_alpha2(chunk).is_some() {
+                has_place_text = true;
+                parts.push(chunk.to_string());
+                ci += 1;
                 continue;
             }
-            for n in NOISE {
-                p = strip_phrase(&p, n);
+            for sub in chunk
+                .split(" or ")
+                .flat_map(|p| p.split(" - "))
+                .flat_map(|p| p.split(" – "))
+                .flat_map(|p| p.split(" — "))
+            {
+                let trimmed = sub.trim();
+                if !trimmed.is_empty() && country::to_alpha2(trimmed).is_some() {
+                    has_place_text = true;
+                    parts.push(trimmed.to_string());
+                    continue;
+                }
+                for part in trimmed.split(['(', ')']) {
+                    let mut p = part
+                        .trim()
+                        .trim_matches(|c: char| c == '-' || c == '–' || c == '—')
+                        .trim()
+                        .to_string();
+                    if WORLDWIDE.contains(&p.as_str()) {
+                        worldwide = true;
+                        continue;
+                    }
+                    for n in NOISE {
+                        p = strip_phrase(&p, n);
+                    }
+                    let p = p.split_whitespace().collect::<Vec<_>>().join(" ");
+                    let p = p
+                        .trim_matches(|c: char| c == '-' || c == '–' || c == '—' || c == ':')
+                        .trim();
+                    if !p.is_empty() {
+                        has_place_text = true;
+                        parts.push(p.to_string());
+                    }
+                }
             }
-            let p = p.split_whitespace().collect::<Vec<_>>().join(" ");
-            let p = p
-                .trim_matches(|c: char| c == '-' || c == '–' || c == '—' || c == ':')
-                .trim();
-            if !p.is_empty() {
-                has_place_text = true;
-                parts.push(p.to_string());
-            }
+            ci += 1;
         }
         let is_code = |p: &str| p.len() == 2 && p.chars().all(|c| c.is_ascii_alphabetic());
         let named: Vec<Option<Place>> = parts
