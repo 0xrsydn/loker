@@ -686,6 +686,21 @@ pub fn eligibility_from_text(text: &str, remote: Option<bool>) -> Eligibility {
                 found[i] = place(p);
                 continue;
             }
+            let between_city_and_country = !matches!(named[i - 1], Some(Place::Country(_)))
+                && matches!(named.get(i + 1), Some(Some(Place::Country(_))))
+                && !matches!(
+                    (named[i - 1], country::to_alpha2(p)),
+                    (Some(Place::City(city)), Some(code)) if city == code
+                );
+            if between_city_and_country && let Some(Some(Place::Country(c))) = named.get(i + 1) {
+                found[i] = Some(Place::Country(c));
+                if let Some(Place::City(city)) = named[i - 1]
+                    && city != *c
+                {
+                    namesake[i - 1] = true;
+                }
+                continue;
+            }
             let near = named[..i]
                 .iter()
                 .rev()
