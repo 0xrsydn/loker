@@ -370,6 +370,10 @@ pub fn state_also_country(name: &str) -> Option<&'static str> {
     }
 }
 
+pub fn is_city_state(code: &str) -> bool {
+    matches!(code, "SG" | "HK" | "MO" | "MC" | "SM" | "VA")
+}
+
 pub fn au_state_code(code: &str) -> bool {
     matches!(code.trim(), "nsw" | "vic" | "qld" | "tas" | "act")
 }

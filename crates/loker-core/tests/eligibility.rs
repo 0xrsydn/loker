@@ -381,11 +381,60 @@ fn namesakes_and_state_country_collisions() {
         ("London or Paris", &["FR", "GB"]),
         ("United Kingdom, Ireland or Poland", &["GB", "IE", "PL"]),
         ("Hong Kong, China", &["CN", "HK"]),
+        ("Jakarta, Singapore", &["ID", "SG"]),
+        ("Jakarta, Kuala Lumpur, Malaysia", &["ID", "MY"]),
+        ("Kuala Lumpur, Jakarta, Indonesia", &["ID", "MY"]),
+        ("Bangkok, Jakarta, Indonesia", &["ID", "TH"]),
+        ("New York, London, United Kingdom", &["GB", "US"]),
+        ("Paris, Berlin, Germany", &["DE", "FR"]),
+        ("London, Berlin, Germany; Paris", &["DE", "FR", "GB"]),
+        ("Paris, Austin, Texas", &["FR", "US"]),
+        ("Jakarta, Australia, Japan", &["AU", "ID", "JP"]),
+        ("Jakarta, Kuala Lumpur, Australia", &["AU", "ID", "MY"]),
+        ("Paris, London, Canada", &["CA", "FR", "GB"]),
+        ("US, Canada, Georgia", &["CA", "GE", "US"]),
+        ("US, Canada, Texas", &["CA", "US"]),
+        ("Turkey, Texas", &["TR", "US"]),
+        ("China, Maine", &["CN", "US"]),
+        ("Holland, MI", &["US"]),
+        ("Lebanon, NH", &["US"]),
+        ("Texas, Georgia", &["US"]),
+        ("Jakarta, Australia, Sydney", &["AU", "ID"]),
+        ("Jakarta, Texas, New York", &["ID", "US"]),
+        ("New York, London, Ontario", &["CA", "US"]),
+        ("London, Canada, Toronto", &["CA", "GB"]),
+        ("Jakarta, SG", &["ID", "SG"]),
+        ("Jakarta, HK", &["HK", "ID"]),
+        ("Jakarta, SG, Malaysia", &["ID", "MY", "SG"]),
+        ("Paris, UK, Germany", &["DE", "FR", "GB"]),
+        ("London, US, Germany", &["DE", "GB", "US"]),
+        ("Austin, TX, Canada", &["CA", "US"]),
+        ("San Francisco, CA, Germany", &["DE", "US"]),
+        ("Toronto, ON, United States", &["CA", "US"]),
+        ("California, United Kingdom", &["GB", "US"]),
+        ("Texas, Canada", &["CA", "US"]),
+        ("Ontario, Germany", &["CA", "DE"]),
+        ("Dublin, OH, United States", &["US"]),
+        ("London, ON, Canada", &["CA"]),
+        ("Madrid, MD, Spain", &["ES"]),
+        ("Berlin, Georgia, Jakarta", &["DE", "GE", "ID"]),
+        ("Kuala Lumpur, Singapore, Jakarta", &["ID", "MY", "SG"]),
+        (
+            "Bangkok, Hong Kong, Singapore, Jakarta",
+            &["HK", "ID", "SG", "TH"],
+        ),
+        ("Paris, Monaco", &["FR", "MC"]),
+        ("Rome, Vatican City", &["IT", "VA"]),
+        ("Jakarta, London, UK, Berlin, Germany", &["DE", "GB", "ID"]),
+        ("Georgia, United States, Canada", &["CA", "GE", "US"]),
     ];
     for &(text, want) in cases {
         let e = eligibility_from_text(text, None);
         assert_eq!(e.countries, want, "{text:?}: {e:?}");
     }
+    let apac = eligibility_from_text("Asia-Pacific", None);
+    assert_eq!(apac.regions, ["APAC"]);
+    assert!(apac.countries.is_empty());
 }
 
 #[test]

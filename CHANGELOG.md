@@ -24,10 +24,13 @@ the CLI commands and flags, the MCP tools, the JSON contract in `schema/v1/`
 - State/country collisions (`Atlanta, Georgia, United States`, `Georgia, USA`,
   and `Georgia` in semicolon-separated US state lists) and city/subdivision
   namesakes (`London, Ontario`, `Dublin, Ohio`, `Lagos, Faro District,
-  Portugal`, `Wyoming, NSW`, `New Brunswick, New Jersey`, `Lebanon, Ohio`,
-  `Holland, MI`) no longer emit a second country, while real multi-place lists
-  (`London, New York`, `London, UK, France`) keep all listed countries and
-  `Portland, OR Office` / `Tigard, OR only` no longer drop Oregon.
+  Portugal`, `Wyoming, NSW`, `New Brunswick, New Jersey`, `Lebanon, Ohio,
+  United States`, `Holland, MI`) no longer emit a second country, while
+  comma-separated multi-place lists (`London, New York`, `London, UK, France`,
+  `Jakarta, Singapore`, `Jakarta, Kuala Lumpur, Malaysia`, `New York, London,
+  United Kingdom`, `US, Canada, Georgia`) keep every listed country,
+  `Asia-Pacific` maps to `APAC`, and `Portland, OR Office` / `Tigard, OR only`
+  no longer drop Oregon.
 - Description parsing no longer treats preferences (`Location: Malaysia
   preferred`), additive welcomes (`living in Malaysia are also welcome`),
   timezone-overlap alternatives (`based in Australia or a time zone that

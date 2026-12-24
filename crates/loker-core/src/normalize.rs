@@ -482,6 +482,7 @@ const REGIONS: &[(&str, &str)] = &[
     ("emea", "EMEA"),
     ("apac", "APAC"),
     ("asia pacific", "APAC"),
+    ("asia-pacific", "APAC"),
     ("asia", "Asia"),
     ("southeast asia", "Southeast Asia"),
     ("sea", "Southeast Asia"),
@@ -903,20 +904,26 @@ pub fn eligibility_from_text(text: &str, remote: Option<bool>) -> Eligibility {
                     }
                     continue;
                 }
-                let between_city_and_country = !matches!(named[i - 1], Some(Place::Country(_)))
-                    && matches!(named.get(i + 1), Some(Some(Place::Country(_))))
-                    && !matches!(
-                        (named[i - 1], country::to_alpha2(p)),
-                        (Some(Place::City(city)), Some(code)) if city == code
-                    );
+                let between_city_and_country =
+                    if let Some(Some(Place::Country(c2))) = named.get(i + 1) {
+                        match named[i - 1] {
+                            None => true,
+                            Some(Place::City(c1) | Place::Subdivision(c1)) if c1 == *c2 => {
+                                country::to_alpha2(p) != Some(c1)
+                            }
+                            Some(Place::City(c1) | Place::Subdivision(c1)) => {
+                                country::is_subdivision_of(p, c2)
+                                    || (!country::is_subdivision_of(p, c1)
+                                        && country::to_alpha2(p).is_none())
+                            }
+                            _ => false,
+                        }
+                    } else {
+                        false
+                    };
                 if between_city_and_country && let Some(Some(Place::Country(c))) = named.get(i + 1)
                 {
                     found[i] = Some(Place::Subdivision(c));
-                    if let Some(Place::City(city)) = named[i - 1]
-                        && city != *c
-                    {
-                        namesake[i - 1] = true;
-                    }
                     continue;
                 }
                 let near = named[..i]
@@ -935,22 +942,24 @@ pub fn eligibility_from_text(text: &str, remote: Option<bool>) -> Eligibility {
                     Some(Place::City(city)),
                     Some(Place::Country(code) | Place::Subdivision(code)),
                 ) = (named[i - 1], found[i])
+                    && city == code
                 {
-                    if city == code {
-                        found[i] = Some(Place::City(city));
-                    } else {
-                        namesake[i - 1] = true;
-                    }
+                    found[i] = Some(Place::City(city));
                 }
             }
             for i in 0..parts.len() {
-                if let Some(sc) = country::state_also_country(&parts[i])
-                    && found
+                if let Some(sc) = country::state_also_country(&parts[i]) {
+                    let has_same = found
                         .iter()
                         .enumerate()
-                        .any(|(j, pl)| j != i && country_of(pl) == Some(sc))
-                {
-                    found[i] = Some(Place::Subdivision(sc));
+                        .any(|(j, pl)| j != i && country_of(pl) == Some(sc));
+                    let has_other = found
+                        .iter()
+                        .enumerate()
+                        .any(|(j, pl)| j != i && matches!(country_of(pl), Some(c) if c != sc));
+                    if has_same && !has_other {
+                        found[i] = Some(Place::Subdivision(sc));
+                    }
                 }
             }
             for i in 0..parts.len() {
@@ -962,24 +971,65 @@ pub fn eligibility_from_text(text: &str, remote: Option<bool>) -> Eligibility {
                         if is_code(&parts[i]) && country::to_alpha2(&parts[i]) == Some(c1) {
                             continue;
                         }
+                        if found[..i]
+                            .iter()
+                            .any(|pl| matches!(pl, Some(Place::Country(_))))
+                        {
+                            continue;
+                        }
                         let confirmed = found[i + 1..].iter().enumerate().any(|(off, pl)| {
                             let j = i + 1 + off;
                             matches!(pl, Some(Place::Country(c) | Place::Subdivision(c)) if *c == c1)
                                 || (is_code(&parts[j]) && country::to_alpha2(&parts[j]) == Some(c1))
                         });
-                        let contradicted = found[i + 1..].iter().any(|pl| {
-                            matches!(pl, Some(Place::Country(c) | Place::Subdivision(c)) if *c != c1)
-                        });
-                        if !confirmed && contradicted {
-                            namesake[i] = true;
+                        if confirmed {
+                            continue;
+                        }
+                        let at_start_or_repeat = parts[..i].iter().all(|prev| prev == &parts[i]);
+                        for j in (i + 1)..parts.len() {
+                            match found[j] {
+                                None => continue,
+                                Some(Place::City(_)) if parts[j] == parts[i] => continue,
+                                Some(Place::City(_)) => break,
+                                Some(Place::Subdivision(c2)) if c2 != c1 => {
+                                    let other_place = found[j + 1..].iter().any(|pl| {
+                                        matches!(pl, Some(Place::City(_)))
+                                            || country_of(pl).is_some_and(|c| c != c2)
+                                    });
+                                    if !other_place {
+                                        namesake[i] = true;
+                                    }
+                                    break;
+                                }
+                                Some(Place::Country(c2)) if c2 != c1 => {
+                                    let more_places = found[j + 1..].iter().any(|pl| pl.is_some());
+                                    if matches!(found[i], Some(Place::City(_)))
+                                        && at_start_or_repeat
+                                        && !country::is_city_state(c2)
+                                        && !more_places
+                                    {
+                                        namesake[i] = true;
+                                    }
+                                    break;
+                                }
+                                _ => break,
+                            }
                         }
                     }
-                    Some(Place::Country(c1)) => {
-                        if matches!(
-                            found.get(i + 1),
-                            Some(Some(Place::Subdivision(c2))) if *c2 != c1
-                        ) {
-                            namesake[i] = true;
+                    Some(Place::Country(c1)) if i == 0 => {
+                        if let Some(Some(Place::Subdivision(c2))) = found.get(1)
+                            && *c2 != c1
+                        {
+                            let all_same = found[1..]
+                                .iter()
+                                .all(|pl| country_of(pl).is_none_or(|c| c == *c2));
+                            let code_sub = is_code(&parts[1]) || country::au_state_code(&parts[1]);
+                            let has_country = found[2..]
+                                .iter()
+                                .any(|pl| matches!(pl, Some(Place::Country(c)) if *c == *c2));
+                            if all_same && (code_sub || has_country) {
+                                namesake[i] = true;
+                            }
                         }
                     }
                     _ => {}
