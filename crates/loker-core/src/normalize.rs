@@ -674,12 +674,12 @@ fn joined_places(p: &str) -> Vec<Place> {
             let hits: Vec<Place> = segs
                 .into_iter()
                 .filter(|s| s.len() >= 3)
-                .filter_map(place)
-                .filter(|pl| {
-                    matches!(
-                        pl,
-                        Place::Country(_) | Place::Subdivision(_) | Place::Region(_)
-                    )
+                .filter_map(|s| {
+                    place(s).filter(|pl| match pl {
+                        Place::Country(_) | Place::Subdivision(_) => true,
+                        Place::Region(_) => s.len() >= 4,
+                        Place::Worldwide | Place::City(_) => false,
+                    })
                 })
                 .collect();
             if !hits.is_empty() {
@@ -1048,6 +1048,11 @@ pub fn eligibility_from_text(text: &str, remote: Option<bool>) -> Eligibility {
     }
 
     for g in resolved_groups {
+        let group_has_place = g
+            .found
+            .iter()
+            .zip(&g.namesake)
+            .any(|(pl, &ns)| !ns && pl.is_some());
         for (i, p) in g.parts.iter().enumerate() {
             if g.namesake[i] {
                 continue;
@@ -1058,7 +1063,11 @@ pub fn eligibility_from_text(text: &str, remote: Option<bool>) -> Eligibility {
                 Some(Place::Country(c) | Place::Subdivision(c)) => countries.push(c.to_string()),
                 Some(Place::City(c)) => city_countries.push(c.to_string()),
                 None => {
-                    let joined = joined_places(p);
+                    let joined = if group_has_place {
+                        Vec::new()
+                    } else {
+                        joined_places(p)
+                    };
                     if joined.is_empty() {
                         unmapped.push(p.to_string());
                     } else {

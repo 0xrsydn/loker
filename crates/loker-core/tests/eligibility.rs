@@ -427,9 +427,22 @@ fn joined_wording_and_wrapper_phrases() {
         ("Trinidad and Tobago", &["TT"]),
         ("Trinidad & Tobago", &["TT"]),
         ("Antigua and Barbuda", &["AG"]),
+        ("Angers, Maine-et-Loire, France", &["FR"]),
+        ("Southend-on-Sea, England, United Kingdom", &["GB"]),
+        ("Southend-on-Sea", &[]),
     ];
     for &(text, want) in cases {
         let e = eligibility_from_text(text, None);
         assert_eq!(e.countries, want, "{text:?}: {e:?}");
     }
+    assert!(
+        eligibility_from_text("Southend-on-Sea, England, United Kingdom", None)
+            .regions
+            .is_empty()
+    );
+    assert!(
+        eligibility_from_text("Southend-on-Sea", None)
+            .regions
+            .is_empty()
+    );
 }
