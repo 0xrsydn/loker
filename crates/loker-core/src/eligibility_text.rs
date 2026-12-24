@@ -128,7 +128,32 @@ static WHERE: LazyLock<Gated> = LazyLock::new(|| {
 });
 
 static NOT_THE_HIRE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\b(?:if|unless|not|outside|except|excluding|unable|cannot|can't|won't|customers?|clients?|users?|partners?|company|companies|headquarter\w*|hq|offices?|team|teams|startup|business(?:es)?)\b").unwrap()
+    Regex::new(r"(?i)\b(?:if|unless|not|outside|except|excluding|unable|cannot|can't|won't|ideally|preferably|customers?|clients?|users?|partners?|company|companies|agenc(?:y|ies)|firms?|organi[sz]ations?|headquarter\w*|hq|offices?|team|teams|startup|business(?:es)?)\b").unwrap()
+});
+
+static TIMEZONE_TAIL: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)^(?:time\s*zones?|business\s+hours|working\s+hours|work\s+hours)\b").unwrap()
+});
+
+static SOFT_LIMIT_TAIL: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)^(?:(?:is|are)\s+)?(?:(?:strongly|highly)\s+)?(?:prefer(?:red|ably)?|also\s+welcome|a\s+plus|bonus|ideal(?:ly)?)\b",
+    )
+    .unwrap()
+});
+
+static SOFT_LIMIT_PHRASE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)\b(?:(?:is|are)\s+(?:(?:strongly|highly)\s+)?preferred|(?:are\s+)?also\s+welcome)\b",
+    )
+    .unwrap()
+});
+
+static TZ_OVERLAP_ALT: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)^(?:(?:a|an|any|in|within)\s+)?(?:(?:similar|overlapping|compatible)\s+)?time\s*zones?(?:\s+that\s+overlaps?)?\b",
+    )
+    .unwrap()
 });
 
 static FILLER: LazyLock<[Regex; 3]> = LazyLock::new(|| {
@@ -229,12 +254,28 @@ fn names_a_city(phrase: &str) -> bool {
         })
 }
 
+fn split_phrase_parts(phrase: &str) -> Vec<(bool, bool, &str)> {
+    let mut out = Vec::new();
+    for (ci, chunk) in phrase.split([',', '/', '|']).enumerate() {
+        let mut first_in_chunk = true;
+        for (oi, or_part) in chunk.split(" or ").enumerate() {
+            for (ai, and_part) in or_part.split(" and ").enumerate() {
+                let after_comma = ci > 0 && first_in_chunk && oi == 0 && ai == 0;
+                let after_or = oi > 0 && ai == 0;
+                out.push((after_comma, after_or, and_part));
+                first_in_chunk = false;
+            }
+        }
+    }
+    out
+}
+
 fn places(phrase: &str, out: &mut Stated) -> bool {
     let had = !out.countries.is_empty() || !out.regions.is_empty();
     let rest = FILLER
         .iter()
         .fold(phrase, |p, rx| rx.find(p).map_or(p, |m| &p[m.end()..]));
-    if OPEN_ENDED.is_match(rest) {
+    if OPEN_ENDED.is_match(rest) || SOFT_LIMIT_PHRASE.is_match(rest) {
         return false;
     }
     if STATES.is_match(&phrase[..phrase.len() - rest.len()]) {
@@ -243,13 +284,14 @@ fn places(phrase: &str, out: &mut Stated) -> bool {
         return true;
     }
     let phrase = rest;
+    let mut local_countries: Vec<String> = Vec::new();
+    let mut local_regions: Vec<String> = Vec::new();
     let mut found = false;
     let mut cities_only = true;
-    for part in phrase
-        .split([',', '/', '|'])
-        .flat_map(|p| p.split(" or "))
-        .flat_map(|p| p.split(" and "))
-    {
+    let mut prev_city: Option<&'static str> = None;
+    let mut soft_alternative = false;
+
+    for (after_comma, after_or, part) in split_phrase_parts(phrase) {
         let p = part.trim();
         let p = ["or ", "and ", "the ", "The "]
             .iter()
@@ -258,35 +300,86 @@ fn places(phrase: &str, out: &mut Stated) -> bool {
         if p.is_empty() {
             continue;
         }
+        if p.eq_ignore_ascii_case("remote") || p.eq_ignore_ascii_case("fully remote") {
+            prev_city = None;
+            continue;
+        }
+        if found && after_or && TZ_OVERLAP_ALT.is_match(p) {
+            soft_alternative = true;
+            break;
+        }
         let words: Vec<&str> = p.split_whitespace().collect();
-        let hit = (1..=words.len().min(4)).rev().find_map(|n| {
-            let name = words[..n].join(" ");
-            if name.len() == 2 && name != name.to_uppercase() {
-                return None;
-            }
-            crate::normalize::place(&name.to_lowercase())
-        });
+        let mut matched_words = 0usize;
+        let hit = if after_comma
+            && let Some(city_c) = prev_city
+            && let Some(&first) = words.first()
+            && first.len() == 2
+            && first == first.to_uppercase()
+            && first.chars().all(|c| c.is_ascii_alphabetic())
+        {
+            matched_words = 1;
+            crate::country::code_after_place(first, Some(city_c)).map(|code| {
+                if code != city_c
+                    && let Some(last) = local_countries.last_mut()
+                {
+                    *last = code.to_string();
+                }
+                crate::normalize::Place::City(code)
+            })
+        } else {
+            (1..=words.len().min(4)).rev().find_map(|n| {
+                let name = words[..n].join(" ");
+                if name.len() == 2 && name != name.to_uppercase() {
+                    return None;
+                }
+                let pl = crate::normalize::place(&name.to_lowercase())?;
+                matched_words = n;
+                Some(pl)
+            })
+        };
+        let tail = if matched_words > 0 && matched_words < words.len() {
+            let prefix_end = words[matched_words - 1].as_ptr() as usize
+                + words[matched_words - 1].len()
+                - p.as_ptr() as usize;
+            p[prefix_end..].trim()
+        } else {
+            ""
+        };
         match hit {
             Some(crate::normalize::Place::Region(r)) => {
-                out.regions.push(r.to_string());
+                local_regions.push(r.to_string());
                 cities_only = false;
+                prev_city = None;
             }
             Some(crate::normalize::Place::Country(c) | crate::normalize::Place::Subdivision(c)) => {
-                out.countries.push(c.to_string());
+                local_countries.push(c.to_string());
                 cities_only = false;
+                prev_city = None;
             }
-            Some(crate::normalize::Place::City(c)) => out.countries.push(c.to_string()),
+            Some(crate::normalize::Place::City(c)) => {
+                if !(after_comma && prev_city == Some(c)) {
+                    local_countries.push(c.to_string());
+                }
+                prev_city = Some(c);
+            }
             Some(crate::normalize::Place::Worldwide) | None => break,
         }
         found = true;
+        if TIMEZONE_TAIL.is_match(tail) || SOFT_LIMIT_TAIL.is_match(tail) {
+            soft_alternative = true;
+            break;
+        }
         if words.len() > 4 {
             break;
         }
     }
-    if found {
-        out.only_cities = cities_only && (!had || out.only_cities);
+    if !found || soft_alternative {
+        return false;
     }
-    found
+    out.countries.extend(local_countries);
+    out.regions.extend(local_regions);
+    out.only_cities = cities_only && (!had || out.only_cities);
+    true
 }
 
 fn window(s: &str, mut a: usize, b: usize) -> &str {

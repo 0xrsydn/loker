@@ -81,6 +81,87 @@ fn places_and_hours_read_from_descriptions() {
             None,
         ),
         ("Ideal for people who live in is on the list.", &[], None),
+        ("Location: Malaysia preferred", &[], None),
+        ("Foreigners living in Malaysia are also welcome!", &[], None),
+        (
+            "Ideally based in Australia or a time zone that overlaps.",
+            &[],
+            None,
+        ),
+        (
+            "Candidates based in Latin America are strongly preferred.",
+            &[],
+            None,
+        ),
+        ("Location: Remote - Latin America preferred", &[], None),
+        (
+            "Candidates residing in Los Angeles, CA or Oakland, CA are strongly preferred.",
+            &[],
+            None,
+        ),
+        (
+            "RocketAMS is a thriving, fully remote Amazon eCommerce agency based in Australia, founded by ex-Amazon Australia employees.",
+            &[],
+            None,
+        ),
+        ("Based in APAC timezones.", &[], None),
+        ("Able to work in US Timezone.", &[], None),
+        ("Based in EU or US Timezone.", &[], None),
+        ("Location: Fully remote, US time zones.", &[], None),
+        (
+            "This role may be based remotely in the Americas, Europe, Middle East or Africa time zones.",
+            &[],
+            None,
+        ),
+        ("Work remotely within APAC business hours.", &[], None),
+        (
+            "Located in US time zones (UTC-8 to UTC-4).",
+            &[],
+            Some((-8.0, -4.0)),
+        ),
+        (
+            "Must be based anywhere in the US, however, there is a strong preference for East region.",
+            &["US"],
+            None,
+        ),
+        (
+            "Must be located in the US with no preference for time zone.",
+            &["US"],
+            None,
+        ),
+        ("Location: Indonesia, ideally Surabaya.", &["ID"], None),
+        (
+            "Fully remote within the UK, plus up to 4 weeks per year under our Working Abroad policy.",
+            &["GB"],
+            None,
+        ),
+        (
+            "Based in India, with working hours aligned to US Eastern Time.",
+            &["IN"],
+            None,
+        ),
+        (
+            "Residing in the US and requires working in EST and CST timezone.",
+            &["US"],
+            None,
+        ),
+        (
+            "Candidates must be based in the Chicago, IL metro area.",
+            &["US"],
+            None,
+        ),
+        (
+            "You will work from Boston, MA or Rhode Island.",
+            &["US"],
+            None,
+        ),
+        ("Based in Denver, CO.", &["US"], None),
+        (
+            "Based in San Francisco/Bay Area, CA or Seattle, WA.",
+            &["US"],
+            None,
+        ),
+        ("Location: Waltham, MA or Remote, US.", &["US"], None),
     ];
     for &(text, places, hours) in cases {
         let s = stated(text);
@@ -108,6 +189,12 @@ fn a_later_city_keeps_the_country() {
             .unwrap()
             .only_cities
     );
+    assert!(
+        stated("Candidates must be based in the Chicago, IL metro area.")
+            .unwrap()
+            .only_cities
+    );
+    assert!(stated("Based in Denver, CO.").unwrap().only_cities);
 }
 
 #[test]

@@ -206,6 +206,8 @@ proptest! {
         sentence in prop::sample::select(vec![
             "Must be based in the United States.", "Remote within Europe.", "You will work remotely from Brazil.",
             "Located in CET timezone (+/- 3 hours).", "No geographical restrictions.", "Based in Berlin.",
+            "Location: Malaysia preferred.", "Foreigners living in Malaysia are also welcome!",
+            "Ideally based in Australia or a time zone that overlaps.", "Based in APAC timezones.",
         ]),
         remote in any::<bool>(),
     ) {
@@ -220,6 +222,30 @@ proptest! {
         if e.tz.is_some() {
             prop_assert_eq!(&after.tz, &e.tz, "the board's hours stay");
         }
+    }
+
+    #[test]
+    fn preferences_welcomes_and_timezones_never_narrow_places(
+        mut e in eligibility(),
+        sentence in prop::sample::select(vec![
+            "Location: Malaysia preferred.",
+            "Foreigners living in Malaysia are also welcome!",
+            "Ideally based in Australia or a time zone that overlaps.",
+            "Candidates based in Latin America are strongly preferred.",
+            "Based in APAC timezones.",
+            "Able to work in US Timezone.",
+            "Based in EU or US Timezone.",
+        ]),
+        remote in any::<bool>(),
+    ) {
+        e.countries.clear();
+        e.regions.clear();
+        let mut after = e.clone();
+        narrow(&mut after, sentence, remote);
+        prop_assert!(
+            after.countries.is_empty() && after.regions.is_empty(),
+            "a preference, welcome, overlap or timezone phrase must not become a place restriction: {sentence:?} -> {after:?}"
+        );
     }
 
     #[test]

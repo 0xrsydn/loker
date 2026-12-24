@@ -99,4 +99,33 @@ fn the_description_settles_a_remote_place() {
         (vec!["DE".to_string()], Elsewhere::NotStated),
         "nothing said: Workable's place for its own people, unknown for the rest"
     );
+
+    let indo = |text: &str| {
+        transform(json!({
+            "id": "j-id", "url": "https://jobs.workable.com/view/abc/id", "title": "Role",
+            "company": {"title": "Acme"}, "workplace": "remote",
+            "locations": ["TELECOMMUTE", "Indonesia"],
+            "description": format!("<p>{text}</p>"),
+        }))
+        .unwrap()
+        .eligibility
+    };
+    for non_limit in [
+        "Location: Malaysia preferred",
+        "Foreigners living in Malaysia are also welcome!",
+        "Ideally based in Australia or a time zone that overlaps.",
+        "Based in APAC timezones.",
+        "Acme is an eCommerce agency based in Australia, founded by former operators.",
+    ] {
+        let e = indo(non_limit);
+        assert_eq!(
+            e.countries,
+            vec!["ID".to_string()],
+            "non-limiting description must not replace Workable's board country: {non_limit} -> {e:?}"
+        );
+        assert!(
+            e.regions.is_empty(),
+            "non-limiting description must not replace Workable's board country with a region: {non_limit} -> {e:?}"
+        );
+    }
 }

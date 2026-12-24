@@ -28,6 +28,14 @@ the CLI commands and flags, the MCP tools, the JSON contract in `schema/v1/`
   `Holland, MI`) no longer emit a second country, while real multi-place lists
   (`London, New York`, `London, UK, France`) keep all listed countries and
   `Portland, OR Office` / `Tigard, OR only` no longer drop Oregon.
+- Description parsing no longer treats preferences (`Location: Malaysia
+  preferred`), additive welcomes (`living in Malaysia are also welcome`),
+  timezone-overlap alternatives (`based in Australia or a time zone that
+  overlaps`), agency self-descriptions, or timezone/hours phrases (`Based in
+  APAC timezones`, `US time zones`, `APAC business hours`) as place
+  restrictions, and resolves `City, ST` state codes in descriptions (`Chicago,
+  IL`, `Boston, MA`, `Denver, CO`, `Bay Area, CA`) without adding foreign
+  countries.
 - Location text parsing handles `The <country>` articles (`The Netherlands`,
   `The Philippines`), `Country - City` / `Code - City` / `+` separators,
   `AMER` / `NAMER` / `UAE` / UK nation names, employment-type and office
