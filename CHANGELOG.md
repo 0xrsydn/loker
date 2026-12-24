@@ -26,8 +26,8 @@ the CLI commands and flags, the MCP tools, the JSON contract in `schema/v1/`
 - Greenhouse postings now read workplace metadata (`Workplace Type`, `Location
   Type`, `Remote?`), job-location metadata (`Job Posting Location`, `Job
   Location`, `Country`), and `offices` when `location.name` omits a place or
-  workplace, keeping non-remote offices on bare `"Remote"` postings at
-  `elsewhere: not_stated`.
+  workplace (using only remote-labelled offices such as `"Remote (US)"` on
+  bare `"Remote"` postings).
 - Remote Lever postings whose location is just `"Remote"` now fall back to
   Lever's `country` field after reading the description, with
   `elsewhere: not_stated` (or `open` when the description hints so).

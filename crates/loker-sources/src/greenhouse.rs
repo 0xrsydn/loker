@@ -178,32 +178,6 @@ fn apply_fallback(target: &mut Eligibility, parsed: Eligibility, label: String) 
     target.evidence = Some(label.chars().take(240).collect());
 }
 
-pub(crate) struct OfficePlaces {
-    pub countries: Vec<String>,
-    pub regions: Vec<String>,
-    pub text: String,
-}
-
-pub(crate) fn fallback_office_places(raw: &Value) -> Option<OfficePlaces> {
-    let item: Item = serde_json::from_value(raw.clone()).ok()?;
-    let offices = item.offices.as_deref().unwrap_or(&[]);
-    let mut parts: Vec<&str> = offices.iter().filter_map(office_text).collect();
-    parts.dedup();
-    if parts.is_empty() {
-        return None;
-    }
-    let text = parts.join("; ");
-    let parsed = eligibility_from_text(&text, Some(true));
-    if !parsed.names_places() {
-        return None;
-    }
-    Some(OfficePlaces {
-        countries: parsed.countries,
-        regions: parsed.regions,
-        text,
-    })
-}
-
 fn eligibility(item: &Item) -> Eligibility {
     let location = item
         .location

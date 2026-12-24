@@ -205,15 +205,27 @@ fn greenhouse_reads_metadata_and_offices_without_turning_an_hq_into_a_limit() {
 
     let remote_hq = serde_json::json!({
         "id": 5,
-        "title": "Engineer",
+        "title": "Mission Engineer - Vancouver, British Columbia",
         "location": { "name": "Remote" },
-        "offices": [{ "name": "HQ London", "location": "London, England, United Kingdom" }],
+        "offices": [{ "name": "Scottsdale, AZ", "location": "Scottsdale, Arizona, United States" }],
         "content": "<p>Build things.</p>"
     });
     let job = loker_sources::job_from_raw(&gh, remote_hq, None, None).unwrap();
     assert_eq!(job.eligibility.workplace, Workplace::Remote);
-    assert_eq!(job.eligibility.countries, ["GB"]);
-    assert_eq!(job.eligibility.elsewhere, Elsewhere::NotStated);
+    assert!(job.eligibility.countries.is_empty());
+    assert!(job.eligibility.regions.is_empty());
+
+    let remote_province_office = serde_json::json!({
+        "id": 9,
+        "title": "Software Engineer",
+        "location": { "name": "Remote" },
+        "offices": [{ "name": "NL" }],
+        "content": "<p>Build things.</p>"
+    });
+    let job = loker_sources::job_from_raw(&gh, remote_province_office, None, None).unwrap();
+    assert_eq!(job.eligibility.workplace, Workplace::Remote);
+    assert!(job.eligibility.countries.is_empty());
+    assert!(job.eligibility.regions.is_empty());
 
     let chieti = serde_json::json!({
         "id": 6,

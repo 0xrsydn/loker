@@ -441,10 +441,9 @@ Combinator's 429.
   `Location Type`, `Remote?`, …) fills it in; if it omits places ("Hybrid",
   "Distributed", "N/A", "Remote", or an unlisted city), job-location metadata
   (`Job Posting Location`, `Job Location`, `Country`, …) runs next, then
-  `offices`. For a bare `"Remote"` job whose offices aren't explicitly
-  labelled remote, the description runs first and `offices` only fall back
-  afterwards with `elsewhere: not_stated` (or `open` when the description
-  hints so).
+  `offices`. For a bare `"Remote"` job, only offices explicitly labelled
+  remote (such as `"Remote (US)"`) apply; plain offices are left unused so an
+  employer's HQ or province code isn't turned into a claim.
 - *Himalayas:* remote only. With a country, the page-numbered search (which
   returns worldwide jobs plus those listing it); otherwise the cursor feed.
   An empty country list is worldwide, a list is the limit;
