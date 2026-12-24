@@ -21,4 +21,6 @@ tracing.workspace = true
 webpki-root-certs = "1"
 
 [dev-dependencies]
+ephyra = "0.0.1"
+isocountry = "0.3.2"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }

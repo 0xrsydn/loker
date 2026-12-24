@@ -424,3 +424,119 @@ fn adapters_only_store_real_iso_country_codes() {
         assert_eq!(job.eligibility.countries, *want, "{src_id} {raw}");
     }
 }
+
+#[test]
+fn adapters_never_store_non_iso_country_codes() {
+    use ephyra::prelude::*;
+    use isocountry::CountryCode;
+    const CODES: &[&str] = &[
+        "", "XX", "EU", "ZZ", "XK", "uk", "UK", "us", "US", "DE", "fr", "12", "USA", "NA",
+    ];
+    const PLACES: &[&str] = &[
+        "",
+        "Remote",
+        "Unknownville",
+        "Berlin, Deutschland",
+        "Atlanta, Georgia, United States",
+        "Kinshasa, Congo (Democratic Republic of the)",
+        "Anywhere in France, Belgium, Spain",
+        "London, Ontario, Canada",
+    ];
+    const DESCS: &[&str] = &[
+        "<p>Build things.</p>",
+        "<p>Location: Malaysia preferred.</p>",
+        "<p>Based in APAC timezones.</p>",
+        "<p>Must be based in the Chicago, IL metro area.</p>",
+    ];
+    let make = |g: &mut Source| {
+        let adapter = g.int(0..7u8);
+        let code = if g.bool_with(0.8) {
+            CODES[g.int(0..CODES.len())].to_string()
+        } else {
+            let a = (b'A' + g.int(0..26u8)) as char;
+            let b = (b'A' + g.int(0..26u8)) as char;
+            format!("{a}{b}")
+        };
+        let place = PLACES[g.int(0..PLACES.len())];
+        let desc = DESCS[g.int(0..DESCS.len())];
+        let remote = g.bool();
+        (adapter, code, place, desc, remote)
+    };
+    check(
+        &Config::default().tests(400),
+        make,
+        |(adapter, code, place, desc, remote)| {
+            let (src_id, raw) = match adapter {
+                0 => (
+                    "lever:acme",
+                    serde_json::json!({
+                        "id": "1", "text": "Eng", "hostedUrl": "https://jobs.lever.co/acme/1",
+                        "workplaceType": if remote { "remote" } else { "onsite" },
+                        "country": code, "categories": { "location": place }, "description": desc
+                    }),
+                ),
+                1 => (
+                    "recruitee:acme",
+                    serde_json::json!({
+                        "id": 1, "title": "Eng", "country_code": code,
+                        "remote": remote, "on_site": !remote,
+                        "locations": [{ "city": place, "country_code": code }],
+                        "description": desc
+                    }),
+                ),
+                2 => (
+                    "smartrecruiters:acme",
+                    serde_json::json!({
+                        "id": "1", "name": "Eng",
+                        "location": { "city": place, "country": code, "fullLocation": place, "remote": remote },
+                        "jobAd": { "sections": { "jobDescription": { "title": "", "text": desc } } }
+                    }),
+                ),
+                3 => (
+                    "workable:acme",
+                    serde_json::json!({
+                        "shortcode": "W1", "title": "Eng", "url": "https://apply.workable.com/j/W1",
+                        "telecommuting": remote,
+                        "locations": [{ "city": place, "countryCode": code }],
+                        "description": desc
+                    }),
+                ),
+                4 => (
+                    "workable",
+                    serde_json::json!({
+                        "id": "w1", "url": "https://jobs.workable.com/view/w1/eng", "title": "Eng",
+                        "company": { "title": "Acme" },
+                        "workplace": if remote { "remote" } else { "on_site" },
+                        "locations": if place.is_empty() { vec!["TELECOMMUTE"] } else { vec![place] },
+                        "location": { "countryCode": code },
+                        "description": desc
+                    }),
+                ),
+                5 => (
+                    "ashby:acme",
+                    serde_json::json!({
+                        "id": "a1", "title": "Eng", "jobUrl": "https://jobs.ashbyhq.com/acme/a1",
+                        "location": place, "isRemote": remote,
+                        "address": { "postalAddress": { "addressCountry": code } },
+                        "descriptionHtml": desc
+                    }),
+                ),
+                _ => (
+                    "greenhouse:acme",
+                    serde_json::json!({
+                        "id": 1, "title": "Eng", "location": { "name": place },
+                        "offices": [{ "name": place, "location": code }],
+                        "content": desc
+                    }),
+                ),
+            };
+            let src = loker_sources::Source::parse(src_id).unwrap();
+            let job = loker_sources::job_from_raw(&src, raw, None, None).unwrap();
+            job.eligibility
+                .countries
+                .iter()
+                .all(|c| c.len() == 2 && c == &c.to_uppercase() && CountryCode::for_alpha2(c).is_ok())
+        },
+    )
+    .assert_passed();
+}

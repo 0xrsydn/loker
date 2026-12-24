@@ -1355,8 +1355,10 @@ version = "0.1.1"
 dependencies = [
  "anyhow",
  "chrono",
+ "ephyra",
  "flate2",
  "htmd",
+ "isocountry",
  "loker-core",
  "percent-encoding",
  "reqwest",

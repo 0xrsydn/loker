@@ -3,15 +3,17 @@ use std::io::Write;
 
 use chrono::Utc;
 use ephyra::prelude::*;
+use isocountry::CountryCode;
 use loker_core::api::{SearchParams, search_jobs};
 use loker_core::board::{Ats, Board, valid_slug};
 use loker_core::classify::{classify, classify_with};
+use loker_core::country::to_alpha2;
 use loker_core::dedup::{self, Linked, Member, Plan};
 use loker_core::experience_text::{experience_from_field, experience_from_text};
 use loker_core::model::{
     Eligibility, Elsewhere, Method, NewJob, Period, Scope, SourceKind, Workplace,
 };
-use loker_core::normalize::{clean_url, company_key, money, title_key};
+use loker_core::normalize::{clean_url, company_key, eligibility_from_text, money, title_key};
 use loker_core::pay_text::pay_from_text;
 use loker_core::role::{JobRole, Modifier, Role, RoleFilter, RoleMethod};
 use loker_core::role_model::{DEFAULT_MODEL_BYTES, LOCAL_MIN_CONFIDENCE, LocalRoleModel};
@@ -620,4 +622,178 @@ fn fts5_search_never_errors_on_arbitrary_queries() {
     });
     let _ = std::fs::remove_dir_all(&dir);
     report.assert_passed();
+}
+
+#[test]
+fn real_place_formats_give_only_their_own_country() {
+    const PLACES: &[(&str, &str, &str, &str, bool, bool)] = &[
+        ("Atlanta", "Georgia", "United States", "US", false, true),
+        ("London", "Ontario", "Canada", "CA", true, true),
+        ("Dublin", "Ohio", "United States", "US", true, true),
+        ("Lagos", "Faro District", "Portugal", "PT", true, false),
+        ("Wyoming", "NSW", "Australia", "AU", true, true),
+        (
+            "New Brunswick",
+            "New Jersey",
+            "United States",
+            "US",
+            true,
+            true,
+        ),
+        ("Holland", "MI", "United States", "US", true, true),
+        ("Lebanon", "Ohio", "United States", "US", true, true),
+        ("Seoul", "Seoul", "Korea, Republic of", "KR", false, false),
+        (
+            "Kinshasa",
+            "Kinshasa",
+            "Congo (Democratic Republic of the)",
+            "CD",
+            false,
+            false,
+        ),
+        ("Tbilisi", "Tbilisi", "Georgia", "GE", false, false),
+        ("Berlin", "Berlin", "Deutschland", "DE", false, false),
+        (
+            "Amsterdam",
+            "Noord-Holland",
+            "Nederland",
+            "NL",
+            false,
+            false,
+        ),
+        ("Skopje", "", "North Macedonia", "MK", false, false),
+        ("Sarajevo", "", "Bosnia & Herzegovina", "BA", false, false),
+        ("Bucharest", "", "Romania", "RO", false, false),
+        ("Abu Dhabi", "", "UAE", "AE", false, false),
+        ("Toronto", "Ontario", "Canada", "CA", false, true),
+        ("Portland", "OR", "United States", "US", false, true),
+    ];
+    let make = |g: &mut Source| {
+        let (city, region, country, code, namesake, city_region_ok) =
+            PLACES[g.int(0..PLACES.len())];
+        let city_is_country = to_alpha2(city).is_some();
+        let fmt = g.int(0..7usize);
+        let text = match fmt {
+            0 if !region.is_empty() => format!("{city}, {region}, {country}"),
+            1 if !city_is_country => format!("{city}, {country}"),
+            2 if !namesake => format!("{country} - {city}"),
+            3 if !region.is_empty() => format!("Remote - {city}, {region}, {country}"),
+            4 if !city_is_country => format!("{city}, {country} (Hybrid)"),
+            5 => format!("Anywhere in {country}"),
+            6 if city_region_ok => format!("{city}, {region}"),
+            _ if !region.is_empty() => format!("{city}, {region}, {country}"),
+            _ => format!("{city}, {country}"),
+        };
+        let remote = match g.int(0..3u8) {
+            0 => None,
+            1 => Some(true),
+            _ => Some(false),
+        };
+        (text, remote, code)
+    };
+    check(&cfg(600), make, |(text, remote, code)| {
+        eligibility_from_text(&text, remote).countries == [code]
+    })
+    .assert_passed();
+}
+
+#[test]
+fn every_iso_name_and_accepted_alias_gives_its_own_code() {
+    for c in CountryCode::iter() {
+        let code = c.alpha2();
+        assert_eq!(to_alpha2(code), Some(code), "{code}");
+        assert_eq!(to_alpha2(c.name()), Some(code), "{}", c.name());
+        assert_eq!(
+            eligibility_from_text(c.name(), Some(true)).countries,
+            [code],
+            "{}",
+            c.name()
+        );
+    }
+    assert_eq!(to_alpha2("Virgin Islands"), None);
+    const ALIASES: &[(&str, &str)] = &[
+        ("United States", "US"),
+        ("USA", "US"),
+        ("U.S.", "US"),
+        ("U.S.A.", "US"),
+        ("United Kingdom", "GB"),
+        ("UK", "GB"),
+        ("U.K.", "GB"),
+        ("Great Britain", "GB"),
+        ("Britain", "GB"),
+        ("Korea", "KR"),
+        ("South Korea", "KR"),
+        ("Republic of Korea", "KR"),
+        ("Korea, Republic of", "KR"),
+        ("Korea, South", "KR"),
+        ("North Korea", "KP"),
+        ("Congo, The Democratic Republic of the", "CD"),
+        ("Democratic Republic of Congo", "CD"),
+        ("Congo - Kinshasa", "CD"),
+        ("DRC", "CD"),
+        ("Congo - Brazzaville", "CG"),
+        ("Virgin Islands, U.S.", "VI"),
+        ("U.S. Virgin Islands", "VI"),
+        ("Virgin Islands, British", "VG"),
+        ("British Virgin Islands", "VG"),
+        ("North Macedonia", "MK"),
+        ("Bosnia", "BA"),
+        ("Bosnia & Herzegovina", "BA"),
+        ("Vatican City", "VA"),
+        ("Holy See (Vatican City State)", "VA"),
+        ("Eswatini", "SZ"),
+        ("Micronesia, Federated States of", "FM"),
+        ("Hong Kong SAR", "HK"),
+        ("Hong Kong SAR China", "HK"),
+        ("Mainland China", "CN"),
+        ("KSA", "SA"),
+        ("U.A.E.", "AE"),
+        ("Holland", "NL"),
+        ("Nederland", "NL"),
+        ("Deutschland", "DE"),
+        ("España", "ES"),
+        ("Italia", "IT"),
+        ("Polska", "PL"),
+        ("Österreich", "AT"),
+        ("Schweiz", "CH"),
+        ("Suisse", "CH"),
+        ("Belgique", "BE"),
+        ("België", "BE"),
+        ("Sverige", "SE"),
+        ("Danmark", "DK"),
+        ("Norge", "NO"),
+        ("Suomi", "FI"),
+        ("Frankreich", "FR"),
+        ("Allemagne", "DE"),
+        ("Côte d’Ivoire", "CI"),
+        ("México", "MX"),
+        ("Turkiye", "TR"),
+        ("Curacao", "CW"),
+        ("East Timor", "TL"),
+        ("Myanmar (Burma)", "MM"),
+        ("Burma", "MM"),
+    ];
+    let iso: Vec<(&'static str, &'static str)> = CountryCode::iter()
+        .map(|c| (c.name(), c.alpha2()))
+        .collect();
+    let make = |g: &mut Source| {
+        let (name, code) = if g.bool() {
+            iso[g.int(0..iso.len())]
+        } else {
+            ALIASES[g.int(0..ALIASES.len())]
+        };
+        let mut s = match g.int(0..3u8) {
+            0 => name.to_string(),
+            1 => name.to_lowercase(),
+            _ => name.to_uppercase(),
+        };
+        if g.bool_with(0.3) {
+            s = format!("  {s}  ");
+        }
+        (s, code)
+    };
+    check(&cfg(400), make, |(name, code)| {
+        to_alpha2(&name) == Some(code)
+    })
+    .assert_passed();
 }
