@@ -118,36 +118,44 @@ and is dropped: "London, ON", "London, Ontario", "Dublin, Ohio", "Lagos, Faro
 District, Portugal", "Guadalajara, Guadalajara, Spain", "Buenos Aires, United
 States", "Wyoming, NSW", "New Brunswick, New Jersey", "Lebanon, Ohio, United
 States", "Lebanon, NH" and "Holland, MI" each keep only the enclosing country.
-Lists of places keep every listed country: another known city between a city
-and a country owns that country ("New York, London, United Kingdom", "Jakarta,
-Kuala Lumpur, Malaysia", "Kuala Lumpur, Jakarta, Indonesia", "Paris, Berlin,
-Germany"), a city-state (`SG`, `HK`, `MO`, `MC`, `SM`, `VA`) after a city is a
-second place rather than an enclosing country ("Jakarta, Singapore", "Jakarta,
-SG"), a subdivision followed directly by another country stays a list
-("California, United Kingdom", "Texas, Canada"), and a leading country name
-before a subdivision of another country is dropped only when it sits at the
-start of an address with no other country in the group and either a state code
-or the enclosing country confirms the address ("Lebanon, Ohio, United States"
-and "Holland, MI" drop the town; "Turkey, Texas", "China, Maine" and "US,
-Canada, Georgia" keep every country). A state name that is also
-a country ("Georgia") resolves to that state when its neighbours in the group
-place it in that country with no other country present (or across semicolon
-groups in a state list with no foreign countries); bare "Georgia", "Tbilisi,
-Georgia" and "US, Canada, Georgia" stay `GE`. A code that agrees with the city ("New York, NY") counts as that city and not as the whole
+Lists of places keep every listed country: a group made only of countries,
+country codes or regions ("US, UK, Canada", "Remote (US, UK, Canada)",
+"SG, MY, Indonesia", "Singapore, ID", "US, DE, France", "US, UK, Georgia")
+keeps every country except an explicit state/country pair ("VA, US",
+"Remote, CA, US", "US, CA", "Georgia, United States") or repeated state/country
+pairs ("CA, US, DE, US"), another known city between a city and a country owns
+that country ("New York, London, United Kingdom", "Jakarta, Kuala Lumpur,
+Malaysia", "Kuala Lumpur, Jakarta, Indonesia", "Paris, Berlin, Germany"), a
+city-state (`SG`, `HK`, `MO`, `MC`, `SM`, `VA`) after a city is a second place
+rather than an enclosing country ("Jakarta, Singapore", "Jakarta, SG"), a
+subdivision followed directly by another country stays a list ("California,
+United Kingdom", "Texas, Canada"), and a leading country name (never a
+two-letter country code) before a subdivision of another country is dropped
+only when it sits at the start of an address with no other country in the group
+and either a state code or the enclosing country confirms the address
+("Lebanon, Ohio, United States" and "Holland, MI" drop the town; "Turkey,
+Texas", "China, Maine" and "US, Canada, Georgia" keep every country). A state
+name that is also a country ("Georgia") resolves to that state when its
+neighbours in the group place it in that country with no other country present
+— ignoring a preceding city namesake when the country itself follows ("Athens,
+Georgia, United States", "Rome, Georgia, United States", "Dublin, Georgia,
+United States") — or across semicolon groups in a state list with no foreign
+countries; bare "Georgia", "Tbilisi, Georgia", "US, Canada, Georgia" and "US,
+UK, Georgia" stay `GE`. A code that agrees with the city ("New York, NY") counts as that city and not as the whole
 country, so a remote job there still only names a city. A code standing alone
 ("Remote, CA") is still a country. A leading code that is also a state or province code before another
 place ("ID - Boise", "CA - San Francisco", "DE - Berlin") is resolved by the
 place after it: same country keeps the code, a city in a country that has
-that subdivision counts as that city, a place in another country drops the
-code, and an unlisted place leaves the code unmapped rather than claiming the
-country. A two-letter code sitting directly between an unlisted place or
-same-country city and a named country ("Fermo, FM, Italy", "Munich, BY,
-Germany", "Madrid, MD, Spain"), or between a namesake city and a country when
-the code is a known subdivision of that country ("Dublin, OH, United States",
-"London, ON, Canada"), is treated as that country's subdivision; a country code
-or first-city state code between places of different countries ("Jakarta, SG,
-Malaysia", "Paris, UK, Germany", "Austin, TX, Canada") keeps every listed
-place.
+that subdivision counts as that city when the group has only those two parts,
+a place in another country keeps its own country, and an unlisted place leaves
+the code unmapped rather than claiming the country. A two-letter code sitting
+directly between an unlisted place or same-country city and a named country
+("Fermo, FM, Italy", "Munich, BY, Germany", "Madrid, MD, Spain"), or between a
+namesake city and a country when the code is a known subdivision of that
+country ("Dublin, OH, United States", "London, ON, Canada"), is treated as that
+country's subdivision; a country code or first-city state code between places
+of different countries ("Jakarta, SG, Malaysia", "Paris, UK, Germany", "Austin,
+TX, Canada") keeps every listed place.
 
 *Why:* most boards write US offices as "City, ST". Reading the state as a
 country gave 2,888 of the 19,066 jobs in the 2026-11-24 crawl a wrong

@@ -495,3 +495,82 @@ fn joined_wording_and_wrapper_phrases() {
             .is_empty()
     );
 }
+
+#[test]
+fn all_review_rows_stay_fixed() {
+    let cases: &[(&str, &[&str])] = &[
+        ("ID - Boise", &[]),
+        ("ID-Boise", &[]),
+        ("IN - Indianapolis", &[]),
+        ("DE - Wilmington", &[]),
+        ("AL - Birmingham", &[]),
+        ("CA - San Francisco", &["US"]),
+        ("CO - Denver", &["US"]),
+        ("GA - Atlanta", &["US"]),
+        ("MA - Boston", &["US"]),
+        ("PA - Philadelphia", &["US"]),
+        ("DE - Berlin", &["DE"]),
+        ("IN - Pune", &["IN"]),
+        ("CA - Toronto", &["CA"]),
+        ("ID - Jakarta", &["ID"]),
+        ("AU - Sydney", &["AU"]),
+        ("UK - London", &["GB"]),
+        ("US - Dallas", &["US"]),
+        ("Jakarta, Singapore", &["ID", "SG"]),
+        ("Jakarta, Kuala Lumpur, Malaysia", &["ID", "MY"]),
+        ("Kuala Lumpur, Jakarta, Indonesia", &["ID", "MY"]),
+        ("Bangkok, Jakarta, Indonesia", &["ID", "TH"]),
+        ("New York, London, United Kingdom", &["GB", "US"]),
+        ("Paris, Berlin, Germany", &["DE", "FR"]),
+        ("US, Canada, Georgia", &["CA", "GE", "US"]),
+        ("London, Ontario", &["CA"]),
+        ("Dublin, Ohio, United States", &["US"]),
+        ("Lagos, Faro District, Portugal", &["PT"]),
+        ("Guadalajara, Guadalajara, Spain", &["ES"]),
+        ("Buenos Aires, United States", &["US"]),
+        ("Lebanon, Ohio, United States", &["US"]),
+        ("Wyoming, NSW, Australia", &["AU"]),
+        ("Atlanta, Georgia, United States", &["US"]),
+        ("US, UK, Canada", &["CA", "GB", "US"]),
+        ("Remote (US, UK, Canada)", &["CA", "GB", "US"]),
+        ("Remote - US, UK, Canada", &["CA", "GB", "US"]),
+        ("UK, US, Canada", &["CA", "GB", "US"]),
+        ("US, UK, Germany", &["DE", "GB", "US"]),
+        ("US, UK", &["GB", "US"]),
+        ("UK, US", &["GB", "US"]),
+        ("US, CA, UK", &["CA", "GB", "US"]),
+        ("US, CA", &["US"]),
+        ("US, UK, CA", &["CA", "GB", "US"]),
+        ("US, UK, Georgia", &["GB", "GE", "US"]),
+        ("US, UK, AU, Canada", &["AU", "CA", "GB", "US"]),
+        ("SG, MY, Indonesia", &["ID", "MY", "SG"]),
+        ("US, SG, Indonesia", &["ID", "SG", "US"]),
+        ("SG, ID, Malaysia", &["ID", "MY", "SG"]),
+        ("ID, SG", &["ID", "SG"]),
+        ("ID, MY, SG", &["ID", "MY", "SG"]),
+        ("ID, Singapore", &["ID", "SG"]),
+        ("Singapore, ID", &["ID", "SG"]),
+        ("Malaysia, ID, Singapore", &["ID", "MY", "SG"]),
+        ("US, DE, France", &["DE", "FR", "US"]),
+        ("DE, FR, Spain", &["DE", "ES", "FR"]),
+        ("UK, DE, Netherlands", &["DE", "GB", "NL"]),
+        ("US, IN, Philippines", &["IN", "PH", "US"]),
+        ("US, Canada, UK", &["CA", "GB", "US"]),
+        ("USA, UK, Canada", &["CA", "GB", "US"]),
+        ("San Francisco, CA, US", &["US"]),
+        ("Remote, CA, US", &["US"]),
+        ("CA, US, AZ, US, UT, US - Remote", &["US"]),
+        ("Athens, Georgia, United States", &["US"]),
+        ("Rome, Georgia, United States", &["US"]),
+        ("Dublin, Georgia, United States", &["US"]),
+        ("Dublin, GA, United States", &["US"]),
+        ("Milan, Tennessee, United States", &["US"]),
+    ];
+    for &(text, want) in cases {
+        let e = eligibility_from_text(text, None);
+        assert_eq!(e.countries, want, "{text:?}: {e:?}");
+    }
+    let apac = eligibility_from_text("Asia-Pacific", None);
+    assert_eq!(apac.regions, ["APAC"]);
+    assert!(apac.countries.is_empty());
+}

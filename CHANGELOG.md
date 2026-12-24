@@ -21,16 +21,17 @@ the CLI commands and flags, the MCP tools, the JSON contract in `schema/v1/`
   missing country aliases (`North Macedonia`, `Bosnia`, `Vatican City`,
   `Eswatini`, `Great Britain`, `U.K.`, `U.S.A.`, `KSA`, `DRC`, `Hong Kong SAR`,
   `Holland`, and common native European names).
-- State/country collisions (`Atlanta, Georgia, United States`, `Georgia, USA`,
-  and `Georgia` in semicolon-separated US state lists) and city/subdivision
-  namesakes (`London, Ontario`, `Dublin, Ohio`, `Lagos, Faro District,
-  Portugal`, `Wyoming, NSW`, `New Brunswick, New Jersey`, `Lebanon, Ohio,
-  United States`, `Holland, MI`) no longer emit a second country, while
-  comma-separated multi-place lists (`London, New York`, `London, UK, France`,
-  `Jakarta, Singapore`, `Jakarta, Kuala Lumpur, Malaysia`, `New York, London,
-  United Kingdom`, `US, Canada, Georgia`) keep every listed country,
-  `Asia-Pacific` maps to `APAC`, and `Portland, OR Office` / `Tigard, OR only`
-  no longer drop Oregon.
+- State/country collisions (`Atlanta, Georgia, United States`, `Athens,
+  Georgia, United States`, `Georgia, USA`, and `Georgia` in semicolon-separated
+  US state lists) and city/subdivision namesakes (`London, Ontario`, `Dublin,
+  Ohio`, `Lagos, Faro District, Portugal`, `Wyoming, NSW`, `New Brunswick, New
+  Jersey`, `Lebanon, Ohio, United States`, `Holland, MI`) no longer emit a
+  second country, while comma-separated multi-place and country-code lists
+  (`London, New York`, `London, UK, France`, `Jakarta, Singapore`, `Jakarta,
+  Kuala Lumpur, Malaysia`, `New York, London, United Kingdom`, `US, Canada,
+  Georgia`, `US, UK, Canada`, `SG, MY, Indonesia`, `Singapore, ID`) keep every
+  listed country, `Asia-Pacific` maps to `APAC`, and `Portland, OR Office` /
+  `Tigard, OR only` no longer drop Oregon.
 - Description parsing no longer treats preferences (`Location: Malaysia
   preferred`), additive welcomes (`living in Malaysia are also welcome`),
   timezone-overlap alternatives (`based in Australia or a time zone that

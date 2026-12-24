@@ -738,6 +738,48 @@ fn split_or_groups(group: &str) -> Vec<String> {
     out
 }
 
+fn resolve_country_list(parts: &[String]) -> Option<Vec<Option<Place>>> {
+    if parts.is_empty() {
+        return None;
+    }
+    let mut found: Vec<Option<Place>> = Vec::with_capacity(parts.len());
+    let mut country_idxs: Vec<(usize, &'static str)> = Vec::new();
+    for (i, p) in parts.iter().enumerate() {
+        match place(p) {
+            Some(pl @ Place::Country(c)) => {
+                found.push(Some(pl));
+                country_idxs.push((i, c));
+            }
+            Some(pl @ (Place::Region(_) | Place::Worldwide)) => found.push(Some(pl)),
+            _ => return None,
+        }
+    }
+    let is_sub = |p: &str, c: &str| {
+        country::is_subdivision_of(p, c) || country::state_also_country(p) == Some(c)
+    };
+    if country_idxs.len() == 2 {
+        let ((i0, c0), (i1, c1)) = (country_idxs[0], country_idxs[1]);
+        if c0 != c1 {
+            if is_sub(&parts[i0], c1) {
+                found[i0] = Some(Place::Subdivision(c1));
+            } else if is_sub(&parts[i1], c0) {
+                found[i1] = Some(Place::Subdivision(c0));
+            }
+        }
+    } else if parts.len() >= 4
+        && parts.len().is_multiple_of(2)
+        && let Some(Place::Country(c)) = found[1]
+        && (0..parts.len()).step_by(2).all(|k| {
+            is_sub(&parts[k], c) && matches!(found[k + 1], Some(Place::Country(x)) if x == c)
+        })
+    {
+        for k in (0..parts.len()).step_by(2) {
+            found[k] = Some(Place::Subdivision(c));
+        }
+    }
+    Some(found)
+}
+
 pub fn eligibility_from_text(text: &str, remote: Option<bool>) -> Eligibility {
     let raw = text.trim();
     let lower = raw.to_lowercase();
@@ -848,6 +890,15 @@ pub fn eligibility_from_text(text: &str, remote: Option<bool>) -> Eligibility {
                 }
                 ci += 1;
             }
+            if let Some(found) = resolve_country_list(&parts) {
+                let namesake = vec![false; parts.len()];
+                resolved_groups.push(ResolvedGroup {
+                    parts,
+                    found,
+                    namesake,
+                });
+                continue;
+            }
             let named: Vec<Option<Place>> = parts
                 .iter()
                 .enumerate()
@@ -868,21 +919,33 @@ pub fn eligibility_from_text(text: &str, remote: Option<bool>) -> Eligibility {
                     continue;
                 }
                 let after_place =
-                    i > 0 && !matches!(named[i - 1], Some(Place::Region(_) | Place::Worldwide));
+                    i > 0 && !matches!(found[i - 1], Some(Place::Region(_) | Place::Worldwide));
                 if !after_place {
                     if i + 1 < parts.len() && country::is_subdivision_code(p) {
                         let next_place = named[i + 1].or_else(|| {
                             let q = &parts[i + 1];
-                            (is_code(q) && !country::is_subdivision_code(q))
+                            (is_code(q) && (!country::is_subdivision_code(q) || parts.len() >= 3))
                                 .then(|| country::to_alpha2(q).map(Place::Country))
                                 .flatten()
                         });
                         found[i] = match next_place {
                             Some(Place::Region(_) | Place::Worldwide) => place(p),
                             Some(Place::Country(c) | Place::Subdivision(c)) => {
+                                let has_foreign = parts.iter().enumerate().any(|(k, q)| {
+                                    k != i
+                                        && k != i + 1
+                                        && matches!(
+                                            place(q),
+                                            Some(
+                                                Place::Country(o)
+                                                    | Place::Subdivision(o)
+                                                    | Place::City(o)
+                                            ) if o != c && !country::is_subdivision_of(q, c)
+                                        )
+                                });
                                 if country::to_alpha2(p) == Some(c) {
                                     Some(Place::Country(c))
-                                } else if country::is_subdivision_of(p, c) {
+                                } else if country::is_subdivision_of(p, c) && !has_foreign {
                                     Some(Place::Subdivision(c))
                                 } else {
                                     place(p)
@@ -891,10 +954,10 @@ pub fn eligibility_from_text(text: &str, remote: Option<bool>) -> Eligibility {
                             Some(Place::City(c)) => {
                                 if country::to_alpha2(p) == Some(c) {
                                     Some(Place::Country(c))
-                                } else if country::is_subdivision_of(p, c) {
+                                } else if country::is_subdivision_of(p, c) && parts.len() == 2 {
                                     Some(Place::City(c))
                                 } else {
-                                    None
+                                    place(p)
                                 }
                             }
                             None => None,
@@ -904,9 +967,28 @@ pub fn eligibility_from_text(text: &str, remote: Option<bool>) -> Eligibility {
                     }
                     continue;
                 }
+                if let Some(Place::Country(prev)) = found[i - 1]
+                    && let Some(c) = country::to_alpha2(p)
+                {
+                    let has_foreign = parts.iter().enumerate().any(|(k, q)| {
+                        k != i
+                            && k != i - 1
+                            && matches!(
+                                place(q),
+                                Some(Place::Country(o) | Place::Subdivision(o) | Place::City(o))
+                                    if o != prev && !country::is_subdivision_of(q, prev)
+                            )
+                    });
+                    let after_city_country =
+                        i >= 2 && matches!(found[i - 2], Some(Place::City(c0)) if c0 == prev);
+                    if !country::is_subdivision_of(p, prev) || has_foreign || after_city_country {
+                        found[i] = Some(Place::Country(c));
+                        continue;
+                    }
+                }
                 let between_city_and_country =
                     if let Some(Some(Place::Country(c2))) = named.get(i + 1) {
-                        match named[i - 1] {
+                        match found[i - 1] {
                             None => true,
                             Some(Place::City(c1) | Place::Subdivision(c1)) if c1 == *c2 => {
                                 country::to_alpha2(p) != Some(c1)
@@ -926,7 +1008,21 @@ pub fn eligibility_from_text(text: &str, remote: Option<bool>) -> Eligibility {
                     found[i] = Some(Place::Subdivision(c));
                     continue;
                 }
-                let near = named[..i]
+                if parts.len() >= 3
+                    && let Some(Place::City(c0)) = found[i - 1]
+                    && let Some(c1) = country::to_alpha2(p)
+                    && c1 != c0
+                    && !country::is_subdivision_of(p, c0)
+                {
+                    let owned_by_next = parts.get(i + 1).is_some_and(|q| {
+                        country::to_alpha2(q).is_some_and(|c2| country::is_subdivision_of(p, c2))
+                    });
+                    if !owned_by_next {
+                        found[i] = Some(Place::Country(c1));
+                        continue;
+                    }
+                }
+                let near = found[..i]
                     .iter()
                     .rev()
                     .find_map(country_of)
@@ -941,7 +1037,7 @@ pub fn eligibility_from_text(text: &str, remote: Option<bool>) -> Eligibility {
                 if let (
                     Some(Place::City(city)),
                     Some(Place::Country(code) | Place::Subdivision(code)),
-                ) = (named[i - 1], found[i])
+                ) = (found[i - 1], found[i])
                     && city == code
                 {
                     found[i] = Some(Place::City(city));
@@ -953,10 +1049,13 @@ pub fn eligibility_from_text(text: &str, remote: Option<bool>) -> Eligibility {
                         .iter()
                         .enumerate()
                         .any(|(j, pl)| j != i && country_of(pl) == Some(sc));
-                    let has_other = found
-                        .iter()
-                        .enumerate()
-                        .any(|(j, pl)| j != i && matches!(country_of(pl), Some(c) if c != sc));
+                    let followed_by_same =
+                        matches!(found.get(i + 1), Some(Some(Place::Country(c))) if *c == sc);
+                    let has_other = found.iter().enumerate().any(|(j, pl)| {
+                        j != i
+                            && !(followed_by_same && j < i && matches!(pl, Some(Place::City(_))))
+                            && matches!(country_of(pl), Some(c) if c != sc)
+                    });
                     if has_same && !has_other {
                         found[i] = Some(Place::Subdivision(sc));
                     }
@@ -1016,7 +1115,7 @@ pub fn eligibility_from_text(text: &str, remote: Option<bool>) -> Eligibility {
                             }
                         }
                     }
-                    Some(Place::Country(c1)) if i == 0 => {
+                    Some(Place::Country(c1)) if i == 0 && !is_code(&parts[0]) => {
                         if let Some(Some(Place::Subdivision(c2))) = found.get(1)
                             && *c2 != c1
                         {

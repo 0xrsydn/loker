@@ -7,7 +7,7 @@ use isocountry::CountryCode;
 use loker_core::api::{SearchParams, search_jobs};
 use loker_core::board::{Ats, Board, valid_slug};
 use loker_core::classify::{classify, classify_with};
-use loker_core::country::{place_country, to_alpha2};
+use loker_core::country::{is_subdivision_of, place_country, to_alpha2};
 use loker_core::dedup::{self, Linked, Member, Plan};
 use loker_core::experience_text::{experience_from_field, experience_from_text};
 use loker_core::model::{
@@ -701,47 +701,53 @@ fn real_place_formats_give_only_their_own_country() {
 
 #[test]
 fn comma_separated_lists_of_places_keep_every_country() {
-    const PLACES: &[(&str, &str, &str)] = &[
-        ("Jakarta", "Indonesia", "ID"),
-        ("Kuala Lumpur", "Malaysia", "MY"),
-        ("Bangkok", "Thailand", "TH"),
-        ("Singapore", "Singapore", "SG"),
-        ("Hong Kong", "Hong Kong", "HK"),
-        ("New York", "United States", "US"),
-        ("London", "United Kingdom", "GB"),
-        ("Paris", "France", "FR"),
-        ("Berlin", "Germany", "DE"),
-        ("Tokyo", "Japan", "JP"),
-        ("Sydney", "Australia", "AU"),
-        ("Toronto", "Canada", "CA"),
-        ("Amsterdam", "Netherlands", "NL"),
-        ("Tbilisi", "Georgia", "GE"),
+    const PLACES: &[(&str, &str, &str, &str)] = &[
+        ("Jakarta", "Indonesia", "ID", "ID"),
+        ("Kuala Lumpur", "Malaysia", "MY", "MY"),
+        ("Bangkok", "Thailand", "TH", "TH"),
+        ("Singapore", "Singapore", "SG", "SG"),
+        ("Hong Kong", "Hong Kong", "HK", "HK"),
+        ("New York", "United States", "US", "US"),
+        ("London", "United Kingdom", "UK", "GB"),
+        ("London", "United Kingdom", "GB", "GB"),
+        ("Paris", "France", "FR", "FR"),
+        ("Berlin", "Germany", "DE", "DE"),
+        ("Tokyo", "Japan", "JP", "JP"),
+        ("Sydney", "Australia", "AU", "AU"),
+        ("Toronto", "Canada", "CA", "CA"),
+        ("Amsterdam", "Netherlands", "NL", "NL"),
+        ("Tbilisi", "Georgia", "GE", "GE"),
     ];
     let make = |g: &mut Source| {
         let count = if g.bool() { 2usize } else { 3usize };
         let mut chosen: Vec<usize> = Vec::with_capacity(count);
         while chosen.len() < count {
             let idx = g.int(0..PLACES.len());
-            if !chosen.contains(&idx) {
+            if !chosen.iter().any(|&c| PLACES[c].3 == PLACES[idx].3) {
                 chosen.push(idx);
             }
         }
         let mut items: Vec<(String, u8, &'static str)> = Vec::with_capacity(count);
         for &idx in &chosen {
-            let (city, country, code) = PLACES[idx];
+            let (city, country, code_text, code) = PLACES[idx];
             let form = if city == country || code == "GE" {
-                2
+                if g.bool() { 2 } else { 3 }
             } else {
-                g.int(0..3u8)
+                g.int(0..4u8)
             };
             let text = match form {
                 0 => city.to_string(),
                 1 => format!("{city}, {country}"),
-                _ => country.to_string(),
+                2 => country.to_string(),
+                _ => code_text.to_string(),
             };
             items.push((text, form, code));
         }
-        if count == 2 && items[0].1 == 0 && items[1].1 == 2 && !matches!(items[1].2, "SG" | "HK") {
+        if count == 2
+            && items[0].1 == 0
+            && matches!(items[1].1, 2 | 3)
+            && !matches!(items[1].2, "SG" | "HK")
+        {
             if items[1].2 == "GE" {
                 items[0].0 = format!("{}, {}", PLACES[chosen[0]].0, PLACES[chosen[0]].1);
                 items[0].1 = 1;
@@ -750,25 +756,55 @@ fn comma_separated_lists_of_places_keep_every_country() {
                 items[1].1 = 1;
             }
         }
-        if count == 2 && items[0].2 == "US" && items[1].2 == "GE"
-            || count == 2 && items[0].2 == "GE" && items[1].2 == "US"
-        {
+        let ambiguous_pair = count == 2
+            && ((items[0].2 == "US" && items[1].2 == "GE")
+                || (items[1].2 == "US" && items[0].2 == "GE")
+                || (items[0].1 == 3 && is_subdivision_of(&items[0].0, items[1].2))
+                || (items[1].1 == 3 && is_subdivision_of(&items[1].0, items[0].2)));
+        if ambiguous_pair {
             let other = (0..PLACES.len())
-                .find(|&i| !chosen.contains(&i) && PLACES[i].2 != "US" && PLACES[i].2 != "GE")
+                .find(|&i| {
+                    !chosen.iter().any(|&c| PLACES[c].3 == PLACES[i].3)
+                        && !matches!(PLACES[i].3, "US" | "GE" | "CA" | "DE" | "ID" | "NL")
+                })
                 .unwrap();
-            items.push((PLACES[other].1.to_string(), 2, PLACES[other].2));
+            chosen.push(other);
+            items.push((PLACES[other].1.to_string(), 2, PLACES[other].3));
         }
-        let text = items
+        for k in 0..items.len().saturating_sub(1) {
+            if items[k].1 == 0
+                && items[k + 1].1 == 3
+                && is_subdivision_of(&items[k + 1].0, items[k].2)
+            {
+                items[k + 1].0 = PLACES[chosen[k + 1]].1.to_string();
+                items[k + 1].1 = 2;
+            }
+            if k + 2 < items.len()
+                && items[k].1 == 0
+                && items[k + 1].1 == 3
+                && items[k + 2].1 == 2
+                && is_subdivision_of(&items[k + 1].0, items[k + 2].2)
+            {
+                items[k + 1].0 = PLACES[chosen[k + 1]].1.to_string();
+                items[k + 1].1 = 2;
+            }
+        }
+        let body = items
             .iter()
             .map(|(t, _, _)| t.as_str())
             .collect::<Vec<_>>()
             .join(", ");
+        let text = match g.int(0..3u8) {
+            0 => body,
+            1 => format!("Remote ({body})"),
+            _ => format!("Remote - {body}"),
+        };
         let mut want: Vec<&'static str> = items.iter().map(|(_, _, c)| *c).collect();
         want.sort();
         want.dedup();
         (text, want)
     };
-    check(&cfg(800), make, |(text, want)| {
+    check(&cfg(1000), make, |(text, want)| {
         let got = eligibility_from_text(&text, None).countries;
         got == want
     })
