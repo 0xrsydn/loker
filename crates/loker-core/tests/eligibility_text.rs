@@ -162,6 +162,11 @@ fn places_and_hours_read_from_descriptions() {
             None,
         ),
         ("Location: Waltham, MA or Remote, US.", &["US"], None),
+        (
+            "Must be based in Los Angeles, CA or remote in Canada.",
+            &["CA", "US"],
+            None,
+        ),
     ];
     for &(text, places, hours) in cases {
         let s = stated(text);

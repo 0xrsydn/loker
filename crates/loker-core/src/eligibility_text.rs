@@ -297,6 +297,25 @@ fn places(phrase: &str, out: &mut Stated) -> bool {
             .iter()
             .fold(p, |p, w| p.strip_prefix(w).unwrap_or(p))
             .trim();
+        let p = [
+            "remote in ",
+            "remote within ",
+            "remote from ",
+            "remotely in ",
+            "based in ",
+            "located in ",
+        ]
+        .iter()
+        .find_map(|prefix| {
+            p.get(..prefix.len())
+                .filter(|head| head.eq_ignore_ascii_case(prefix))
+                .map(|_| p[prefix.len()..].trim())
+        })
+        .unwrap_or(p);
+        let p = ["the ", "The "]
+            .iter()
+            .fold(p, |p, w| p.strip_prefix(w).unwrap_or(p))
+            .trim();
         if p.is_empty() {
             continue;
         }
