@@ -325,3 +325,65 @@ fn iso_names_ambiguous_shorts_and_aliases() {
         None
     );
 }
+
+#[test]
+fn namesakes_and_state_country_collisions() {
+    let cases: &[(&str, &[&str])] = &[
+        ("Atlanta, Georgia, United States", &["US"]),
+        ("Atlanta, Georgia", &["US"]),
+        ("Duluth, Georgia, United States", &["US"]),
+        ("Georgia, United States", &["US"]),
+        ("Georgia, USA, Remote", &["US"]),
+        (
+            "New York; Maryland; Massachusetts; Virginia; Connecticut; Georgia; Pennsylvania; New Hampshire",
+            &["US"],
+        ),
+        ("Remote - Georgia; Remote - Texas", &["US"]),
+        ("Tbilisi, Georgia", &["GE"]),
+        ("Georgia", &["GE"]),
+        ("Remote - Georgia", &["GE"]),
+        ("Armenia; Georgia; Kazakhstan", &["AM", "GE", "KZ"]),
+        (
+            "United States of America; Armenia; Georgia; Belarus",
+            &["AM", "BY", "GE", "US"],
+        ),
+        ("London, Ontario", &["CA"]),
+        ("London, Ontario, Canada", &["CA"]),
+        ("Dublin, Ohio", &["US"]),
+        ("Dublin, California, United States", &["US"]),
+        ("Lagos, Faro District, Portugal", &["PT"]),
+        ("Guadalajara, Guadalajara, Spain", &["ES"]),
+        ("Manchester, New Hampshire, United States", &["US"]),
+        ("Berlin, New Hampshire, United States", &["US"]),
+        ("Vienna, Virginia, United States", &["US"]),
+        ("Berlin, United States", &["US"]),
+        ("Buenos Aires, United States", &["US"]),
+        ("Wyoming, NSW", &["AU"]),
+        ("Wyoming, NSW, Australia", &["AU"]),
+        ("New Brunswick, New Jersey", &["US"]),
+        ("New Brunswick, New Jersey, United States", &["US"]),
+        ("Lebanon, Ohio, United States", &["US"]),
+        ("Holland, MI, United States", &["US"]),
+        ("Peru, Illinois, United States", &["US"]),
+        ("Colombia, South Carolina, United States", &["US"]),
+        ("Portland, OR Office", &["US"]),
+        ("Tigard, OR only", &["US"]),
+        ("Tigard, OR + Shanghai, China", &["CN", "US"]),
+        ("London, New York", &["GB", "US"]),
+        ("Paris, Berlin", &["DE", "FR"]),
+        (
+            "London, Paris, Toronto, New York",
+            &["CA", "FR", "GB", "US"],
+        ),
+        ("London, UK, France", &["FR", "GB"]),
+        ("Germany, UK, France", &["DE", "FR", "GB"]),
+        ("Canada, USA", &["CA", "US"]),
+        ("London or Paris", &["FR", "GB"]),
+        ("United Kingdom, Ireland or Poland", &["GB", "IE", "PL"]),
+        ("Hong Kong, China", &["CN", "HK"]),
+    ];
+    for &(text, want) in cases {
+        let e = eligibility_from_text(text, None);
+        assert_eq!(e.countries, want, "{text:?}: {e:?}");
+    }
+}

@@ -21,6 +21,13 @@ the CLI commands and flags, the MCP tools, the JSON contract in `schema/v1/`
   missing country aliases (`North Macedonia`, `Bosnia`, `Vatican City`,
   `Eswatini`, `Great Britain`, `U.K.`, `U.S.A.`, `KSA`, `DRC`, `Hong Kong SAR`,
   `Holland`, and common native European names).
+- State/country collisions (`Atlanta, Georgia, United States`, `Georgia, USA`,
+  and `Georgia` in semicolon-separated US state lists) and city/subdivision
+  namesakes (`London, Ontario`, `Dublin, Ohio`, `Lagos, Faro District,
+  Portugal`, `Wyoming, NSW`, `New Brunswick, New Jersey`, `Lebanon, Ohio`,
+  `Holland, MI`) no longer emit a second country, while real multi-place lists
+  (`London, New York`, `London, UK, France`) keep all listed countries and
+  `Portland, OR Office` / `Tigard, OR only` no longer drop Oregon.
 - Location text parsing handles `The <country>` articles (`The Netherlands`,
   `The Philippines`), `Country - City` / `Code - City` / `+` separators,
   `AMER` / `NAMER` / `UAE` / UK nation names, employment-type and office

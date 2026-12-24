@@ -193,13 +193,6 @@ const US_STATES: &[&str] = &[
     "washington dc",
     "washington d.c.",
     "d.c.",
-    "u.s.",
-    "u.s",
-    "the us",
-    "the u.s.",
-    "the u.s",
-    "the united states",
-    "the usa",
     "any state",
 ];
 const CA_PROVINCES: &[&str] = &[
@@ -369,6 +362,17 @@ const CITIES: &[(&str, &str)] = &[
     ("lima", "PE"),
     ("montevideo", "UY"),
 ];
+
+pub fn state_also_country(name: &str) -> Option<&'static str> {
+    match name.trim() {
+        "georgia" => Some("US"),
+        _ => None,
+    }
+}
+
+pub fn au_state_code(code: &str) -> bool {
+    matches!(code.trim(), "nsw" | "vic" | "qld" | "tas" | "act")
+}
 
 /// A place inside a country, by name (lowercase): the country's code, and
 /// whether it is a city (a city may mean an office there; a state or

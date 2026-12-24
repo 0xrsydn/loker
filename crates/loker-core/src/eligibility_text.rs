@@ -271,7 +271,7 @@ fn places(phrase: &str, out: &mut Stated) -> bool {
                 out.regions.push(r.to_string());
                 cities_only = false;
             }
-            Some(crate::normalize::Place::Country(c)) => {
+            Some(crate::normalize::Place::Country(c) | crate::normalize::Place::Subdivision(c)) => {
                 out.countries.push(c.to_string());
                 cities_only = false;
             }

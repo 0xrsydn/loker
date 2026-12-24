@@ -112,11 +112,19 @@ two-letter code after a place ("Westminster, CO") is read in this order (`countr
 4. Otherwise a code that only one table (Canadian provinces, or Indian,
    Brazilian or Australian states) has means that country.
 
-A city whose country the code contradicts is a namesake and is dropped:
-"London, ON" is Canada only. A code that agrees with the city ("New York,
-NY") counts as that city and not as the whole country, so a remote job there
-still only names a city. A code standing alone ("Remote, CA") is still a
-country. A leading code that is also a state or province code before another
+A city, subdivision or town whose country a later state, province or country
+in the same address group contradicts is a namesake and is dropped: "London,
+ON", "London, Ontario", "Dublin, Ohio", "Lagos, Faro District, Portugal",
+"Wyoming, NSW", "New Brunswick, New Jersey", "Lebanon, Ohio, United States"
+and "Holland, MI, United States" each keep only the enclosing country, while
+lists of places ("London, New York", "London, UK, France", "Germany, UK,
+France") keep every listed country. A state name that is also a country
+("Georgia") resolves to that state when its neighbours in the group (or the
+other groups in a state list with no foreign countries) place it in that
+country; bare "Georgia" and "Tbilisi, Georgia" stay `GE`. A code that agrees
+with the city ("New York, NY") counts as that city and not as the whole
+country, so a remote job there still only names a city. A code standing alone
+("Remote, CA") is still a country. A leading code that is also a state or province code before another
 place ("ID - Boise", "CA - San Francisco", "DE - Berlin") is resolved by the
 place after it: same country keeps the code, a city in a country that has
 that subdivision counts as that city, a place in another country drops the

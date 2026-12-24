@@ -532,6 +532,7 @@ pub enum Place {
     Worldwide,
     Region(&'static str),
     Country(&'static str),
+    Subdivision(&'static str),
     City(&'static str),
 }
 
@@ -547,7 +548,7 @@ pub fn place(name: &str) -> Option<Place> {
     } else {
         match country::place_country(p) {
             Some((c, true)) => Some(Place::City(c)),
-            Some((c, false)) => Some(Place::Country(c)),
+            Some((c, false)) => Some(Place::Subdivision(c)),
             None => None,
         }
     }
@@ -620,6 +621,31 @@ fn workplace_in_text(lower: &str) -> Option<Workplace> {
     None
 }
 
+fn split_or_groups(group: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut start = 0;
+    let bytes = group.as_bytes();
+    let mut i = 0;
+    while i + 4 <= bytes.len() {
+        let sep = &bytes[i..i + 4];
+        let is_or_space = sep.eq_ignore_ascii_case(b" or ");
+        let is_or_comma = sep.eq_ignore_ascii_case(b" or,");
+        if is_or_space || is_or_comma {
+            let uppercase_or = &bytes[i + 1..i + 3] == b"OR";
+            let after_comma = group[..i].trim_end().ends_with(',');
+            if !(is_or_space && uppercase_or && after_comma) {
+                out.push(group[start..i].to_lowercase());
+                start = i + 4;
+                i = start;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    out.push(group[start..].to_lowercase());
+    out
+}
+
 pub fn eligibility_from_text(text: &str, remote: Option<bool>) -> Eligibility {
     let raw = text.trim();
     let lower = raw.to_lowercase();
@@ -635,149 +661,267 @@ pub fn eligibility_from_text(text: &str, remote: Option<bool>) -> Eligibility {
     let mut unmapped = Vec::new();
     let mut city_countries = Vec::new();
     let mut has_place_text = false;
-    for group in lower.split([';', '/', '|', '+']) {
-        let mut parts: Vec<String> = Vec::new();
-        let comma_chunks: Vec<&str> = group.split(',').collect();
-        let mut ci = 0;
-        while ci < comma_chunks.len() {
-            if ci + 1 < comma_chunks.len() {
-                let joined = format!(
-                    "{}, {}",
-                    comma_chunks[ci].trim(),
-                    comma_chunks[ci + 1].trim()
-                );
-                if country::to_alpha2(&joined).is_some() {
-                    has_place_text = true;
-                    parts.push(joined);
-                    ci += 2;
-                    continue;
-                }
-            }
-            let chunk = comma_chunks[ci].trim();
-            if !chunk.is_empty() && country::to_alpha2(chunk).is_some() {
-                has_place_text = true;
-                parts.push(chunk.to_string());
-                ci += 1;
-                continue;
-            }
-            for sub in chunk
-                .split(" or ")
-                .flat_map(|p| p.split(" - "))
-                .flat_map(|p| p.split(" – "))
-                .flat_map(|p| p.split(" — "))
-            {
-                let trimmed = sub.trim();
-                if !trimmed.is_empty() && country::to_alpha2(trimmed).is_some() {
-                    has_place_text = true;
-                    parts.push(trimmed.to_string());
-                    continue;
-                }
-                for part in trimmed.split(['(', ')']) {
-                    let mut p = part
-                        .trim()
-                        .trim_matches(|c: char| c == '-' || c == '–' || c == '—')
-                        .trim()
-                        .to_string();
-                    if WORLDWIDE.contains(&p.as_str()) {
-                        worldwide = true;
+    let is_code = |p: &str| p.len() == 2 && p.chars().all(|c| c.is_ascii_alphabetic());
+    let country_of = |pl: &Option<Place>| match pl {
+        Some(Place::Country(c) | Place::Subdivision(c) | Place::City(c)) => Some(*c),
+        _ => None,
+    };
+
+    let mut resolved_groups: Vec<(Vec<String>, Vec<Option<Place>>, Vec<bool>)> = Vec::new();
+    for raw_group in raw.split([';', '/', '|', '+']) {
+        for group in split_or_groups(raw_group) {
+            let mut parts: Vec<String> = Vec::new();
+            let comma_chunks: Vec<&str> = group.split(',').collect();
+            let mut ci = 0;
+            while ci < comma_chunks.len() {
+                if ci + 1 < comma_chunks.len() {
+                    let joined = format!(
+                        "{}, {}",
+                        comma_chunks[ci].trim(),
+                        comma_chunks[ci + 1].trim()
+                    );
+                    if country::to_alpha2(&joined).is_some() {
+                        has_place_text = true;
+                        parts.push(joined);
+                        ci += 2;
                         continue;
                     }
-                    for n in NOISE {
-                        p = strip_phrase(&p, n);
-                    }
-                    let p = p.split_whitespace().collect::<Vec<_>>().join(" ");
-                    let p = p
-                        .trim_matches(|c: char| c == '-' || c == '–' || c == '—' || c == ':')
-                        .trim();
-                    if !p.is_empty() {
-                        has_place_text = true;
-                        parts.push(p.to_string());
-                    }
                 }
-            }
-            ci += 1;
-        }
-        let is_code = |p: &str| p.len() == 2 && p.chars().all(|c| c.is_ascii_alphabetic());
-        let named: Vec<Option<Place>> = parts
-            .iter()
-            .map(|p| (!is_code(p)).then(|| place(p)).flatten())
-            .collect();
-        let country_of = |pl: &Option<Place>| match pl {
-            Some(Place::Country(c) | Place::City(c)) => Some(*c),
-            _ => None,
-        };
-        let mut found: Vec<Option<Place>> = named.clone();
-        let mut namesake = vec![false; parts.len()];
-        for (i, p) in parts.iter().enumerate() {
-            if !is_code(p) {
-                continue;
-            }
-            let after_place =
-                i > 0 && !matches!(named[i - 1], Some(Place::Region(_) | Place::Worldwide));
-            if !after_place {
-                if i + 1 < parts.len() && country::is_subdivision_code(p) {
-                    let next_place = named[i + 1].or_else(|| {
-                        let q = &parts[i + 1];
-                        (is_code(q) && !country::is_subdivision_code(q))
-                            .then(|| country::to_alpha2(q).map(Place::Country))
-                            .flatten()
-                    });
-                    found[i] = match next_place {
-                        Some(Place::Region(_) | Place::Worldwide) => place(p),
-                        Some(Place::Country(c)) => {
-                            if country::to_alpha2(p) == Some(c) || country::is_subdivision_of(p, c)
-                            {
-                                Some(Place::Country(c))
-                            } else {
-                                place(p)
-                            }
-                        }
-                        Some(Place::City(c)) => {
-                            if country::to_alpha2(p) == Some(c) {
-                                Some(Place::Country(c))
-                            } else if country::is_subdivision_of(p, c) {
-                                Some(Place::City(c))
-                            } else {
-                                None
-                            }
-                        }
-                        None => None,
-                    };
-                } else {
-                    found[i] = place(p);
+                let chunk = comma_chunks[ci].trim();
+                if !chunk.is_empty() && country::to_alpha2(chunk).is_some() {
+                    has_place_text = true;
+                    parts.push(chunk.to_string());
+                    ci += 1;
+                    continue;
                 }
-                continue;
-            }
-            let between_city_and_country = !matches!(named[i - 1], Some(Place::Country(_)))
-                && matches!(named.get(i + 1), Some(Some(Place::Country(_))))
-                && !matches!(
-                    (named[i - 1], country::to_alpha2(p)),
-                    (Some(Place::City(city)), Some(code)) if city == code
-                );
-            if between_city_and_country && let Some(Some(Place::Country(c))) = named.get(i + 1) {
-                found[i] = Some(Place::Country(c));
-                if let Some(Place::City(city)) = named[i - 1]
-                    && city != *c
+                for sub in chunk
+                    .split(" - ")
+                    .flat_map(|p| p.split(" – "))
+                    .flat_map(|p| p.split(" — "))
                 {
-                    namesake[i - 1] = true;
+                    let trimmed = sub.trim();
+                    if !trimmed.is_empty() && country::to_alpha2(trimmed).is_some() {
+                        has_place_text = true;
+                        parts.push(trimmed.to_string());
+                        continue;
+                    }
+                    for part in trimmed.split(['(', ')']) {
+                        let mut p = part
+                            .trim()
+                            .trim_matches(|c: char| c == '-' || c == '–' || c == '—')
+                            .trim()
+                            .to_string();
+                        if WORLDWIDE.contains(&p.as_str()) {
+                            worldwide = true;
+                            continue;
+                        }
+                        for n in NOISE {
+                            p = strip_phrase(&p, n);
+                        }
+                        let p = p.split_whitespace().collect::<Vec<_>>().join(" ");
+                        let p = p
+                            .trim_matches(|c: char| c == '-' || c == '–' || c == '—' || c == ':')
+                            .trim();
+                        if !p.is_empty() {
+                            has_place_text = true;
+                            parts.push(p.to_string());
+                        }
+                    }
                 }
-                continue;
+                ci += 1;
             }
-            let near = named[..i]
+            let named: Vec<Option<Place>> = parts
                 .iter()
-                .rev()
-                .find_map(country_of)
-                .or_else(|| named[i + 1..].iter().find_map(country_of));
-            found[i] = country::code_after_place(p, near).map(Place::Country);
-            if let (Some(Place::City(city)), Some(Place::Country(code))) = (named[i - 1], found[i])
-            {
-                if city == code {
-                    found[i] = Some(Place::City(city));
-                } else {
-                    namesake[i - 1] = true;
+                .enumerate()
+                .map(|(i, p)| {
+                    if is_code(p) {
+                        None
+                    } else if i > 0 && country::au_state_code(p) {
+                        Some(Place::Subdivision("AU"))
+                    } else {
+                        place(p)
+                    }
+                })
+                .collect();
+            let mut found: Vec<Option<Place>> = named.clone();
+            let mut namesake = vec![false; parts.len()];
+            for (i, p) in parts.iter().enumerate() {
+                if !is_code(p) {
+                    continue;
+                }
+                let after_place =
+                    i > 0 && !matches!(named[i - 1], Some(Place::Region(_) | Place::Worldwide));
+                if !after_place {
+                    if i + 1 < parts.len() && country::is_subdivision_code(p) {
+                        let next_place = named[i + 1].or_else(|| {
+                            let q = &parts[i + 1];
+                            (is_code(q) && !country::is_subdivision_code(q))
+                                .then(|| country::to_alpha2(q).map(Place::Country))
+                                .flatten()
+                        });
+                        found[i] = match next_place {
+                            Some(Place::Region(_) | Place::Worldwide) => place(p),
+                            Some(Place::Country(c) | Place::Subdivision(c)) => {
+                                if country::to_alpha2(p) == Some(c) {
+                                    Some(Place::Country(c))
+                                } else if country::is_subdivision_of(p, c) {
+                                    Some(Place::Subdivision(c))
+                                } else {
+                                    place(p)
+                                }
+                            }
+                            Some(Place::City(c)) => {
+                                if country::to_alpha2(p) == Some(c) {
+                                    Some(Place::Country(c))
+                                } else if country::is_subdivision_of(p, c) {
+                                    Some(Place::City(c))
+                                } else {
+                                    None
+                                }
+                            }
+                            None => None,
+                        };
+                    } else {
+                        found[i] = place(p);
+                    }
+                    continue;
+                }
+                let between_city_and_country = !matches!(named[i - 1], Some(Place::Country(_)))
+                    && matches!(named.get(i + 1), Some(Some(Place::Country(_))))
+                    && !matches!(
+                        (named[i - 1], country::to_alpha2(p)),
+                        (Some(Place::City(city)), Some(code)) if city == code
+                    );
+                if between_city_and_country && let Some(Some(Place::Country(c))) = named.get(i + 1)
+                {
+                    found[i] = Some(Place::Subdivision(c));
+                    if let Some(Place::City(city)) = named[i - 1]
+                        && city != *c
+                    {
+                        namesake[i - 1] = true;
+                    }
+                    continue;
+                }
+                let near = named[..i]
+                    .iter()
+                    .rev()
+                    .find_map(country_of)
+                    .or_else(|| named[i + 1..].iter().find_map(country_of));
+                found[i] = country::code_after_place(p, near).map(|c| {
+                    if country::is_subdivision_of(p, c) && country::to_alpha2(p) != Some(c) {
+                        Place::Subdivision(c)
+                    } else {
+                        Place::Country(c)
+                    }
+                });
+                if let (
+                    Some(Place::City(city)),
+                    Some(Place::Country(code) | Place::Subdivision(code)),
+                ) = (named[i - 1], found[i])
+                {
+                    if city == code {
+                        found[i] = Some(Place::City(city));
+                    } else {
+                        namesake[i - 1] = true;
+                    }
                 }
             }
+            for i in 0..parts.len() {
+                if let Some(sc) = country::state_also_country(&parts[i])
+                    && found
+                        .iter()
+                        .enumerate()
+                        .any(|(j, pl)| j != i && country_of(pl) == Some(sc))
+                {
+                    found[i] = Some(Place::Subdivision(sc));
+                }
+            }
+            for i in 0..parts.len() {
+                if namesake[i] {
+                    continue;
+                }
+                match found[i] {
+                    Some(Place::City(c1) | Place::Subdivision(c1)) => {
+                        if is_code(&parts[i]) && country::to_alpha2(&parts[i]) == Some(c1) {
+                            continue;
+                        }
+                        let confirmed = found[i + 1..].iter().enumerate().any(|(off, pl)| {
+                            let j = i + 1 + off;
+                            matches!(pl, Some(Place::Country(c) | Place::Subdivision(c)) if *c == c1)
+                                || (is_code(&parts[j]) && country::to_alpha2(&parts[j]) == Some(c1))
+                        });
+                        let contradicted = found[i + 1..].iter().any(|pl| {
+                            matches!(pl, Some(Place::Country(c) | Place::Subdivision(c)) if *c != c1)
+                        });
+                        if !confirmed && contradicted {
+                            namesake[i] = true;
+                        }
+                    }
+                    Some(Place::Country(c1)) => {
+                        if matches!(
+                            found.get(i + 1),
+                            Some(Some(Place::Subdivision(c2))) if *c2 != c1
+                        ) {
+                            namesake[i] = true;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            resolved_groups.push((parts, found, namesake));
         }
+    }
+
+    let has_subdivision_of = |target: &str| {
+        resolved_groups.iter().any(|(_, found, namesake)| {
+            found
+                .iter()
+                .zip(namesake)
+                .any(|(pl, &ns)| !ns && matches!(pl, Some(Place::Subdivision(c)) if *c == target))
+        })
+    };
+    let has_other_country_than = |target: &str| {
+        resolved_groups.iter().any(|(parts, found, namesake)| {
+            parts.iter().zip(found).zip(namesake).any(|((p, pl), &ns)| {
+                !ns && country::state_also_country(p) != Some(target)
+                    && matches!(
+                        pl,
+                        Some(Place::Country(c) | Place::Subdivision(c) | Place::City(c))
+                            if *c != target
+                    )
+            })
+        })
+    };
+    let rewrites: Vec<(usize, usize, &'static str)> = resolved_groups
+        .iter()
+        .enumerate()
+        .flat_map(|(gi, (parts, found, namesake))| {
+            let non_ns_count = found
+                .iter()
+                .zip(namesake.iter())
+                .filter(|(pl, ns)| !**ns && pl.is_some())
+                .count();
+            let mut hits = Vec::new();
+            if non_ns_count == 1 {
+                for i in 0..parts.len() {
+                    if !namesake[i]
+                        && let Some(sc) = country::state_also_country(&parts[i])
+                        && matches!(found[i], Some(Place::Country(_)))
+                        && has_subdivision_of(sc)
+                        && !has_other_country_than(sc)
+                    {
+                        hits.push((gi, i, sc));
+                    }
+                }
+            }
+            hits
+        })
+        .collect();
+    for (gi, i, sc) in rewrites {
+        resolved_groups[gi].1[i] = Some(Place::Subdivision(sc));
+    }
+
+    for (parts, found, namesake) in resolved_groups {
         for (i, p) in parts.iter().enumerate() {
             if namesake[i] {
                 continue;
@@ -785,7 +929,7 @@ pub fn eligibility_from_text(text: &str, remote: Option<bool>) -> Eligibility {
             match found[i] {
                 Some(Place::Worldwide) => worldwide = true,
                 Some(Place::Region(r)) => regions.push(r.to_string()),
-                Some(Place::Country(c)) => countries.push(c.to_string()),
+                Some(Place::Country(c) | Place::Subdivision(c)) => countries.push(c.to_string()),
                 Some(Place::City(c)) => city_countries.push(c.to_string()),
                 None => unmapped.push(p.to_string()),
             }

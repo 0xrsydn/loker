@@ -287,7 +287,7 @@ fn place_country(option: &str) -> Option<String> {
         .iter()
         .rev()
         .find_map(|p| match normalize::place(&p.to_lowercase()) {
-            Some(Place::Country(c) | Place::City(c)) => Some(c.to_string()),
+            Some(Place::Country(c) | Place::Subdivision(c) | Place::City(c)) => Some(c.to_string()),
             _ => None,
         })
     {
