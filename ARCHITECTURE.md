@@ -428,7 +428,16 @@ Combinator's 429.
   address is sometimes the employer's own country rather than a limit.
 - *Greenhouse:* the canonical URL is built from board and id, because
   `absolute_url` varies (an EU host, a careers page with `?gh_jid=`). The
-  description arrives as escaped HTML.
+  description arrives as escaped HTML. `location.name` comes first (including
+  workplace words such as "Hybrid", "In-Office", "Home based" and
+  "Distributed"); if it omits workplace, work-mode metadata (`Workplace Type`,
+  `Location Type`, `Remote?`, …) fills it in; if it omits places ("Hybrid",
+  "Distributed", "N/A", "Remote", or an unlisted city), job-location metadata
+  (`Job Posting Location`, `Job Location`, `Country`, …) runs next, then
+  `offices`. For a bare `"Remote"` job whose offices aren't explicitly
+  labelled remote, the description runs first and `offices` only fall back
+  afterwards with `elsewhere: not_stated` (or `open` when the description
+  hints so).
 - *Himalayas:* remote only. With a country, the page-numbered search (which
   returns worldwide jobs plus those listing it); otherwise the cursor feed.
   An empty country list is worldwide, a list is the limit;

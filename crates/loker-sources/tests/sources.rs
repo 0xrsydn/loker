@@ -141,3 +141,102 @@ fn ashby_reads_postal_addresses_without_turning_a_remote_address_into_a_limit() 
     assert_eq!(job.eligibility.workplace, Workplace::Hybrid);
     assert_eq!(job.eligibility.countries, ["FI", "US"]);
 }
+
+#[test]
+fn greenhouse_reads_metadata_and_offices_without_turning_an_hq_into_a_limit() {
+    use loker_core::model::{Elsewhere, Workplace};
+    let gh = Source::parse("greenhouse:acme").unwrap();
+
+    let cloudflare_hybrid = serde_json::json!({
+        "id": 1,
+        "title": "Engineer",
+        "location": { "name": "Hybrid" },
+        "offices": [{ "name": "Austin, TX", "location": "Austin, TX, United States" }],
+        "metadata": [{ "name": "Job Posting Location", "value": ["Austin, TX"] }],
+        "content": "<p>Build.</p>"
+    });
+    let job = loker_sources::job_from_raw(&gh, cloudflare_hybrid, None, None).unwrap();
+    assert_eq!(job.eligibility.workplace, Workplace::Hybrid);
+    assert_eq!(job.eligibility.countries, ["US"]);
+    assert_eq!(job.eligibility.onsite_city.as_deref(), Some("Austin, TX"));
+
+    let cloudflare_dist = serde_json::json!({
+        "id": 2,
+        "title": "Account Executive",
+        "location": { "name": "Distributed" },
+        "offices": [{ "name": "United States" }],
+        "metadata": [{ "name": "Job Posting Location", "value": ["Madison, WI"] }],
+        "content": "<p>Sell.</p>"
+    });
+    let job = loker_sources::job_from_raw(&gh, cloudflare_dist, None, None).unwrap();
+    assert_eq!(job.eligibility.workplace, Workplace::Remote);
+    assert_eq!(job.eligibility.countries, ["US"]);
+
+    let stripe_na = serde_json::json!({
+        "id": 3,
+        "title": "Engineering Manager",
+        "location": { "name": "N/A" },
+        "offices": [{ "name": "US" }],
+        "content": "<p>Manage.</p>"
+    });
+    let job = loker_sources::job_from_raw(&gh, stripe_na, None, None).unwrap();
+    assert_eq!(job.eligibility.workplace, Workplace::Unknown);
+    assert_eq!(job.eligibility.countries, ["US"]);
+
+    let ondo_remote = serde_json::json!({
+        "id": 4,
+        "title": "Designer",
+        "location": { "name": "Remote" },
+        "offices": [{ "name": "Remote (US)" }],
+        "content": "<p>Design.</p>"
+    });
+    let job = loker_sources::job_from_raw(&gh, ondo_remote, None, None).unwrap();
+    assert_eq!(job.eligibility.workplace, Workplace::Remote);
+    assert_eq!(job.eligibility.countries, ["US"]);
+    assert_eq!(job.eligibility.elsewhere, Elsewhere::Excluded);
+
+    let remote_hq = serde_json::json!({
+        "id": 5,
+        "title": "Engineer",
+        "location": { "name": "Remote" },
+        "offices": [{ "name": "HQ London", "location": "London, England, United Kingdom" }],
+        "content": "<p>Build things.</p>"
+    });
+    let job = loker_sources::job_from_raw(&gh, remote_hq, None, None).unwrap();
+    assert_eq!(job.eligibility.workplace, Workplace::Remote);
+    assert_eq!(job.eligibility.countries, ["GB"]);
+    assert_eq!(job.eligibility.elsewhere, Elsewhere::NotStated);
+
+    let chieti = serde_json::json!({
+        "id": 6,
+        "title": "Agente",
+        "location": { "name": "Chieti" },
+        "offices": [{ "name": "Chieti" }, { "name": "Fermo, FM, Italy" }],
+        "content": "<p>Vendite.</p>"
+    });
+    let job = loker_sources::job_from_raw(&gh, chieti, None, None).unwrap();
+    assert_eq!(job.eligibility.workplace, Workplace::Unknown);
+    assert_eq!(job.eligibility.countries, ["IT"]);
+
+    let meta_wp = serde_json::json!({
+        "id": 7,
+        "title": "Engineer",
+        "location": { "name": "London, United Kingdom" },
+        "metadata": [{ "name": "Workplace Type", "value": "Hybrid" }],
+        "content": "<p>Build.</p>"
+    });
+    let job = loker_sources::job_from_raw(&gh, meta_wp, None, None).unwrap();
+    assert_eq!(job.eligibility.workplace, Workplace::Hybrid);
+    assert_eq!(job.eligibility.countries, ["GB"]);
+
+    let null_fields = serde_json::json!({
+        "id": 8,
+        "title": "Engineer",
+        "location": { "name": "Berlin, Germany" },
+        "offices": null,
+        "metadata": null,
+        "content": "<p>Build.</p>"
+    });
+    let job = loker_sources::job_from_raw(&gh, null_fields, None, None).unwrap();
+    assert_eq!(job.eligibility.countries, ["DE"]);
+}

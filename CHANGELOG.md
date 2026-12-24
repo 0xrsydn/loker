@@ -21,6 +21,11 @@ the CLI commands and flags, the MCP tools, the JSON contract in `schema/v1/`
 - Ashby postings now read `address.postalAddress` and per-secondary-location
   addresses when a location string does not resolve to a place, keeping
   `elsewhere` as `not_stated` when a remote posting states only `"Remote"`.
+- Greenhouse postings now read workplace metadata (`Workplace Type`, `Location
+  Type`, `Remote?`), job-location metadata (`Job Posting Location`, `Job
+  Location`, `Country`), and `offices` when `location.name` omits a place or
+  workplace, keeping non-remote offices on bare `"Remote"` postings at
+  `elsewhere: not_stated`.
 
 ## [0.1.1] - 2026-12-20
 

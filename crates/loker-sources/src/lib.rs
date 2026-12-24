@@ -469,6 +469,9 @@ pub fn job_from_raw(
     let ashby_fallback = matches!(source, Source::Ashby(_))
         .then(|| ashby::fallback_postal_places(&raw))
         .flatten();
+    let gh_fallback = matches!(source, Source::Greenhouse(_))
+        .then(|| greenhouse::fallback_office_places(&raw))
+        .flatten();
     let mut job = source.transform(raw)?;
     if let Some(name) = company {
         job.company = name.to_string();
@@ -500,6 +503,20 @@ pub fn job_from_raw(
             job.eligibility.evidence = Some(format!(
                 "Ashby postalAddress lists {}; location does not name a place (may be the employer's address, not a limit)",
                 found.labels.join(", ")
+            ));
+        } else if let Some(found) = gh_fallback {
+            job.eligibility.countries = found.countries;
+            job.eligibility.regions = found.regions;
+            let wider = eligibility_text::open_wider(description);
+            job.eligibility.elsewhere = if wider {
+                Elsewhere::Open
+            } else {
+                Elsewhere::NotStated
+            };
+            job.eligibility.confidence = 0.4;
+            let places: String = found.text.chars().take(160).collect();
+            job.eligibility.evidence = Some(format!(
+                "Greenhouse offices list {places}; location does not name a place (may be the employer's office, not a limit)"
             ));
         } else if names_a_place(job.eligibility.raw.as_deref().unwrap_or(""))
             && let Some(country) = posting_country
