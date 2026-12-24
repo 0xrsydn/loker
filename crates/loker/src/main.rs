@@ -28,7 +28,7 @@ struct Cli {
 enum Command {
     /// Fetch a source once and store what it returns (or every configured source with --all).
     Ingest {
-        /// Source: himalayas, jobicy, remoteok, weworkremotely, lokerid, dealls, glints, workable, ycombinator, greenhouse:<board>, ashby:<board>, lever:<site>, recruitee:<board>, smartrecruiters:<company>, workable:<account>.
+        /// Source: himalayas, jobicy, remoteok, weworkremotely, lokerid, dealls, glints, workable, ycombinator, greenhouse:<board>, ashby:<board>, breezy:<board>, lever:<site>, recruitee:<board>, smartrecruiters:<company>, workable:<account>.
         #[arg(required_unless_present = "all")]
         source: Option<String>,
         /// Every enabled source in config.toml; exits non-zero if any fails.
@@ -143,7 +143,7 @@ enum Command {
         #[command(subcommand)]
         command: Option<RolesCommand>,
     },
-    /// Find company boards (Ashby, Greenhouse, Lever, Recruitee, SmartRecruiters, Workable), then ask each new one's ATS whether it exists and has jobs.
+    /// Find company boards (Ashby, Breezy, Greenhouse, Lever, Recruitee, SmartRecruiters, Workable), then ask each new one's ATS whether it exists and has jobs.
     Discover {
         /// `commoncrawl` (Common Crawl's URL index), `exa` or `parallel` (web search; needs EXA_API_KEY or PARALLEL_API_KEY), or a file of board URLs or ids (`ashby:<slug>`), one per line.
         #[arg(long, default_value = "commoncrawl")]

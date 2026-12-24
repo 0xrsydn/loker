@@ -462,6 +462,8 @@ pub struct NewJob {
     pub apply_url: Option<String>,
     pub title: String,
     pub company: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub company_logo: Option<String>,
     pub seniority: Option<String>,
     pub employment_type: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -488,6 +490,11 @@ pub struct Job {
     pub id: String,
     pub title: String,
     pub company: String,
+    /// The company's logo as the source links it: an absolute `https://` URL,
+    /// never fetched by loker. Only stored with `company_logos = true` in
+    /// config.toml; absent otherwise and when the source names none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub company_logo: Option<String>,
     /// From the title when it names a level, else as the source states it;
     /// absent when neither does.
     pub seniority: Option<Seniority>,

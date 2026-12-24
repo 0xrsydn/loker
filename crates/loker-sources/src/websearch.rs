@@ -13,6 +13,7 @@ const TIMEOUT: Duration = Duration::from_secs(60);
 pub fn board_hosts(ats: Ats) -> &'static [&'static str] {
     match ats {
         Ats::Ashby => &["jobs.ashbyhq.com"],
+        Ats::Breezy => &["breezy.hr"],
         Ats::Greenhouse => &[
             "boards.greenhouse.io",
             "job-boards.greenhouse.io",
@@ -29,6 +30,7 @@ pub fn board_hosts(ats: Ats) -> &'static [&'static str] {
 fn ats_domain(ats: Ats) -> &'static str {
     match ats {
         Ats::Ashby => "ashbyhq.com",
+        Ats::Breezy => "breezy.hr",
         Ats::Greenhouse => "greenhouse.io",
         Ats::Lever => "lever.co",
         Ats::Recruitee => "recruitee.com",
@@ -152,6 +154,7 @@ impl Engine {
 pub fn board_path(board: &Board) -> String {
     let host = match board.ats {
         Ats::Ashby => "jobs.ashbyhq.com",
+        Ats::Breezy => return format!("{}.breezy.hr", board.slug.to_lowercase()),
         Ats::Greenhouse => "job-boards.greenhouse.io",
         Ats::Lever => "jobs.lever.co",
         Ats::Recruitee => return format!("{}.recruitee.com", board.slug.to_lowercase()),

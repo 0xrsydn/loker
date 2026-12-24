@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use chrono::DateTime;
 use loker_core::model::{Eligibility, Elsewhere, NewJob};
-use loker_core::normalize::{eligibility_from_text, employment_type};
+use loker_core::normalize::{decode_entities, eligibility_from_text, employment_type};
 use serde_json::{Map, Value};
 
 use crate::{HttpClient, get_text, html_to_md};
@@ -97,6 +97,21 @@ fn countries(field: &str) -> String {
         .join("; ")
 }
 
+fn leading_img_src(html: &str) -> Option<String> {
+    let rest = html.trim_start();
+    if !rest
+        .get(..4)
+        .is_some_and(|t| t.eq_ignore_ascii_case("<img"))
+    {
+        return None;
+    }
+    let tag = &rest[..rest.find('>')?];
+    let (_, value) = tag.split_once(" src=")?;
+    let quote = value.chars().next().filter(|q| matches!(q, '"' | '\''))?;
+    let (src, _) = value[1..].split_once(quote)?;
+    Some(decode_entities(src))
+}
+
 pub fn transform(raw: Value) -> anyhow::Result<NewJob> {
     let s = |k: &str| raw.get(k).and_then(Value::as_str).map(str::to_owned);
     let link = s("link").ok_or_else(|| anyhow::anyhow!("missing link"))?;
@@ -118,6 +133,7 @@ pub fn transform(raw: Value) -> anyhow::Result<NewJob> {
         apply_url: Some(link),
         title: title.to_string(),
         company: company.to_string(),
+        company_logo: s("description").as_deref().and_then(leading_img_src),
         seniority: None,
         category: s("category"),
         employment_type: s("type").as_deref().map(employment_type),

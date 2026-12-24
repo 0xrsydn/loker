@@ -12,6 +12,7 @@ fn only_boards_that_list_nothing_but_remote_jobs_are_remote_only() {
         ("greenhouse:acme", false),
         ("ashby:acme", false),
         ("lever:acme", false),
+        ("breezy:tuner", false),
         ("recruitee:acme", false),
         ("smartrecruiters:acme", false),
         ("workable:acme", false),
@@ -398,6 +399,33 @@ fn adapters_only_store_real_iso_country_codes() {
             &["GB"],
         ),
         (
+            "breezy:acme",
+            serde_json::json!({
+                "id": "b1", "name": "Eng", "company": { "name": "Acme" },
+                "location": { "city": "Unknownville", "country": { "id": "XX" }, "is_remote": false },
+                "_description_html": "<p>Build.</p>"
+            }),
+            &[],
+        ),
+        (
+            "breezy:acme",
+            serde_json::json!({
+                "id": "b2", "name": "Eng", "company": { "name": "Acme" },
+                "location": { "city": "Unknownville", "country": { "id": "EU" }, "is_remote": false },
+                "_description_html": "<p>Build.</p>"
+            }),
+            &[],
+        ),
+        (
+            "breezy:acme",
+            serde_json::json!({
+                "id": "b3", "name": "Eng", "company": { "name": "Acme" },
+                "location": { "city": "Unknownville", "country": { "id": "uk" }, "is_remote": false },
+                "_description_html": "<p>Build.</p>"
+            }),
+            &["GB"],
+        ),
+        (
             "workable",
             serde_json::json!({
                 "id": "w4", "url": "https://jobs.workable.com/view/w4/eng", "title": "Eng",
@@ -449,7 +477,7 @@ fn adapters_never_store_non_iso_country_codes() {
         "<p>Must be based in the Chicago, IL metro area.</p>",
     ];
     let make = |g: &mut Source| {
-        let adapter = g.int(0..7u8);
+        let adapter = g.int(0..8u8);
         let code = if g.bool_with(0.8) {
             CODES[g.int(0..CODES.len())].to_string()
         } else {
@@ -521,12 +549,25 @@ fn adapters_never_store_non_iso_country_codes() {
                         "descriptionHtml": desc
                     }),
                 ),
-                _ => (
+                6 => (
                     "greenhouse:acme",
                     serde_json::json!({
                         "id": 1, "title": "Eng", "location": { "name": place },
                         "offices": [{ "name": place, "location": code }],
                         "content": desc
+                    }),
+                ),
+                _ => (
+                    "breezy:acme",
+                    serde_json::json!({
+                        "id": "b1", "name": "Eng", "company": { "name": "Acme" },
+                        "location": {
+                            "city": place,
+                            "country": { "id": code },
+                            "is_remote": remote,
+                            "remote_details": if remote { serde_json::json!({ "value": "remote-location" }) } else { serde_json::Value::Null }
+                        },
+                        "_description_html": desc
                     }),
                 ),
             };
@@ -539,4 +580,137 @@ fn adapters_never_store_non_iso_country_codes() {
         },
     )
     .assert_passed();
+}
+
+#[test]
+fn a_feed_s_logo_is_read_where_it_keeps_it() {
+    let wwr_img = "https://we-work-remotely.imgix.net/logos/0123/logo.gif?ixlib=rails-4.0.0&w=50&h=50&dpr=2&fit=fill&auto=compress";
+    let wwr = |description: &str| {
+        serde_json::json!({
+            "link": "https://weworkremotely.com/remote-jobs/acme-dev", "title": "Acme: Dev",
+            "region": "Anywhere in the World", "description": description
+        })
+    };
+    let himalayas = |logo: &str| {
+        serde_json::json!({
+            "guid": "https://himalayas.app/companies/acme/jobs/dev", "title": "Dev",
+            "companyName": "Acme", "companyLogo": logo
+        })
+    };
+    let remoteok = |company_logo: &str, logo: &str| {
+        serde_json::json!({
+            "id": "7", "url": "https://remoteok.com/remote-jobs/7", "position": "Dev",
+            "company": "Acme", "company_logo": company_logo, "logo": logo
+        })
+    };
+    let cases = [
+        (
+            "himalayas",
+            himalayas("https://cdn-images.himalayas.app/acme.png"),
+            Some("https://cdn-images.himalayas.app/acme.png"),
+        ),
+        ("himalayas", himalayas(""), None),
+        (
+            "jobicy",
+            serde_json::json!({
+                "id": 1, "url": "https://jobicy.com/jobs/1-dev", "jobTitle": "Dev",
+                "companyName": "Acme", "companyLogo": "https://jobicy.com/data/acme.webp"
+            }),
+            Some("https://jobicy.com/data/acme.webp"),
+        ),
+        ("remoteok", remoteok("", ""), None),
+        (
+            "remoteok",
+            remoteok("", "https://remoteok.com/assets/acme.png"),
+            Some("https://remoteok.com/assets/acme.png"),
+        ),
+        (
+            "weworkremotely",
+            wwr(&format!(
+                "<img src=\"{}\" /><p>Build.</p>",
+                wwr_img.replace('&', "&amp;")
+            )),
+            Some(wwr_img),
+        ),
+        (
+            "weworkremotely",
+            wwr("<p>Build.</p><img src=\"https://cdn.example/diagram.png\" />"),
+            None,
+        ),
+        (
+            "workable",
+            serde_json::json!({
+                "id": "j1", "url": "https://jobs.workable.com/view/abc/dev", "title": "Dev",
+                "company": {
+                    "title": "Acme",
+                    "image": "https://workablehr.s3.amazonaws.com/uploads/account/logo/1/logo"
+                }
+            }),
+            Some("https://workablehr.s3.amazonaws.com/uploads/account/logo/1/logo"),
+        ),
+        (
+            "workable",
+            serde_json::json!({
+                "id": "j1", "url": "https://jobs.workable.com/view/abc/dev", "title": "Dev",
+                "company": { "title": "Acme", "image": "http://insecure.example/logo" }
+            }),
+            None,
+        ),
+    ];
+    for (source, raw, logo) in cases {
+        let source = Source::parse(source).unwrap();
+        let job = loker_sources::job_from_raw(&source, raw.clone(), None, None).unwrap();
+        assert_eq!(job.company_logo.as_deref(), logo, "{raw}");
+    }
+}
+
+#[test]
+fn we_work_remotely_keeps_the_logo_in_its_description() {
+    let raw = serde_json::json!({
+        "link": "https://weworkremotely.com/remote-jobs/acme-dev", "title": "Acme: Dev",
+        "region": "Anywhere in the World",
+        "description": "<img src=\"https://we-work-remotely.imgix.net/logos/1/logo.gif?w=50&amp;h=50\" /><p>Build.</p>"
+    });
+    let source = Source::parse("weworkremotely").unwrap();
+    let job = loker_sources::job_from_raw(&source, raw, None, None).unwrap();
+    assert_eq!(
+        job.description_md.as_deref(),
+        Some("![](https://we-work-remotely.imgix.net/logos/1/logo.gif?w=50\\&h=50)\n\nBuild.")
+    );
+}
+
+#[test]
+fn recruitee_prefers_created_at_over_published_at() {
+    let cases = [
+        (
+            Some("2026-09-01 08:30:00 UTC"),
+            Some("2026-09-25 10:00:00 UTC"),
+            Some("2026-09-01T08:30:00+00:00"),
+        ),
+        (
+            Some(""),
+            Some("2026-09-25 10:00:00 UTC"),
+            Some("2026-09-25T10:00:00+00:00"),
+        ),
+        (
+            None,
+            Some("2026-09-25 10:00:00 UTC"),
+            Some("2026-09-25T10:00:00+00:00"),
+        ),
+    ];
+    for (created_at, published_at, want) in cases {
+        let raw = serde_json::json!({
+            "id": 42,
+            "title": "Backend Engineer",
+            "company_name": "Acme",
+            "created_at": created_at,
+            "published_at": published_at
+        });
+        let job = loker_sources::recruitee::transform("recruitee:acme", "acme", raw).unwrap();
+        assert_eq!(
+            job.posted_at.map(|t| t.to_rfc3339()).as_deref(),
+            want,
+            "created_at={created_at:?}, published_at={published_at:?}"
+        );
+    }
 }

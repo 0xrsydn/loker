@@ -153,6 +153,32 @@ fn a_workable_board_job_says_where_it_is_and_who_may_apply() {
     assert_eq!(onsite.eligibility.scope(), Scope::Onsite);
     assert_eq!(onsite.eligibility.countries, vec!["US".to_string()]);
     assert_eq!(onsite.employment_type.as_deref(), Some("part_time"));
+    assert_eq!(
+        onsite.posted_at.unwrap().to_rfc3339(),
+        "2022-10-19T00:00:00+00:00",
+        "created_at wins over a later published_on"
+    );
+}
+
+#[test]
+fn workable_board_falls_back_to_published_on_without_created_at() {
+    for created_at in [None, Some("")] {
+        let mut raw = jobs().remove(2);
+        match created_at {
+            None => {
+                raw.as_object_mut().unwrap().remove("created_at");
+            }
+            Some(v) => {
+                raw["created_at"] = json!(v);
+            }
+        }
+        let job = transform("workable:huggingface", "huggingface", raw).unwrap();
+        assert_eq!(
+            job.posted_at.unwrap().to_rfc3339(),
+            "2024-10-17T00:00:00+00:00",
+            "created_at={created_at:?}"
+        );
+    }
 }
 
 #[test]

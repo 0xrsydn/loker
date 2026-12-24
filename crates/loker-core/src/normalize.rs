@@ -14,6 +14,7 @@ pub fn tidy(job: &mut NewJob) {
     job.employment_type = non_empty(job.employment_type.take());
     job.category = non_empty(job.category.take()).map(|c| one_line(&decode_entities(&c)));
     job.description_md = non_empty(job.description_md.take());
+    job.company_logo = job.company_logo.take().and_then(|u| logo_url(&u));
     if job.pay.is_none() {
         job.pay = job
             .description_md
@@ -124,6 +125,26 @@ pub fn clean_url(url: &str) -> String {
             .trim()
             .to_string()
     }
+}
+
+pub const MAX_LOGO_URL: usize = 2048;
+
+pub fn logo_url(url: &str) -> Option<String> {
+    let url = url.trim();
+    if url.len() > MAX_LOGO_URL
+        || !url
+            .get(..8)
+            .is_some_and(|s| s.eq_ignore_ascii_case("https://"))
+    {
+        return None;
+    }
+    let parsed = url::Url::parse(url).ok()?;
+    let plain = parsed.scheme() == "https"
+        && parsed.host_str().is_some_and(|h| !h.is_empty())
+        && parsed.username().is_empty()
+        && parsed.password().is_none();
+    let kept = String::from(parsed);
+    (plain && kept.len() <= MAX_LOGO_URL).then_some(kept)
 }
 
 pub fn pay(

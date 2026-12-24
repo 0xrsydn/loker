@@ -184,8 +184,10 @@ if any source has two, all stay separate. A merge keeps the oldest canonical
 job's id. The merged job takes identity and text from employer boards first,
 then by source id; eligibility from a source that names places if any does
 (the narrower statement), then the most confident; pay from the first source
-that states base pay; visa and experience from the first that states them.
-Categories are the union of every listing's, since each is evidence of what
+that states base pay; visa, experience and the company logo from the first
+that states them; and `posted_at` as the earliest posting date across all
+linked listings, including gone ones, so losing an earlier source never moves
+a job's posting date later. Categories are the union of every listing's, since each is evidence of what
 the job is. An ingest rebuilds a job only when one of its listings changes,
 so each row also carries `merge_stamp`, a hash of `dedup.rs`
 (`dedup::STAMP`); when the store opens, rows merged under another stamp are
@@ -230,6 +232,10 @@ never be stricter than the verdict; `sql_filters_keep_exactly_the_jobs_the_rules
 compares results and latency with an older binary on a real database.
 Search work grows with the matches, at one to three microseconds each plus
 the bm25 sort of a full-text match, and the page costs the same at any size.
+A `postedWithinDays` window whose cutoff would fall before year `0001` (or
+overflow `chrono`) is rejected as invalid input rather than panicking or
+letting SQLite's `julianday` return NULL; an offset beyond the results returns
+an empty page with `nextOffset: None`.
 
 **Fetching.** `ingest --all` and `verify` fetch concurrently, limited per API
 host (`Source::host`): `FETCHES_PER_HOST` in flight, starts `HOST_START_GAP`
@@ -297,7 +303,10 @@ longer has it (`absent`), its source's expiry passes (`expired`), or nobody has
 seen it for 30 days (`stale`), and goes `live` again when seen. A job is active
 exactly while one of its listings is live. A complete fetch's ids come from
 its raw items, so an item that fails to transform still counts as present;
-if any item has no id, the fetch closes nothing.
+if any item has no id, the fetch closes nothing. On re-ingest, every listing
+keeps the earliest `posted_at` ever seen for it (`min(stored, incoming)`, or
+the stored date unchanged for `dated_by_age` sources), so an upstream date bump
+alone never advances `posted_at`, changes `content_hash`, or rebuilds the job.
 
 **Seniority.** A derived column, so every stored job has it without a
 re-fetch: level words in the title first, else the level
@@ -476,6 +485,17 @@ Combinator's 429.
   `offices`. For a bare `"Remote"` job, only offices explicitly labelled
   remote (such as `"Remote (US)"`) apply; plain offices are left unused so an
   employer's HQ or province code isn't turned into a claim.
+- *Breezy:* `<slug>.breezy.hr/json` lists every published position without
+  descriptions, so each posting's detail HTML (`/p/<friendly_id>`) is fetched
+  for `<div class="description">` (reusing stored raw items when the list
+  entry is unchanged, at most 4 in flight, and capped at 20 during `verify`).
+  `complete_id` is `id`, so missing positions close. `remote_details.value`
+  distinguishes `"remote"` (worldwide unless the description narrows it),
+  `"remote-location"` (through `remote_listed`), `"hybrid"`, and on-site;
+  structured `country.id` fields (validated as ISO alpha-2) fill in countries
+  when localized names don't parse, except on `"remote"` any-location postings
+  where `location.country` is often the employer's HQ. `company.logo_url`
+  supplies the opt-in logo.
 - *Himalayas:* remote only. With a country, the page-numbered search (which
   returns worldwide jobs plus those listing it); otherwise the cursor feed.
   An empty country list is worldwide, a list is the limit;
@@ -512,7 +532,8 @@ Combinator's 429.
   English text. Pay is a
   min, max,
   currency and period when given; `close_at` is the expiry. The canonical
-  URL is the offer's careers page, often on the company's own domain.
+  URL is the offer's careers page, often on the company's own domain;
+  `posted_at` prefers `created_at` over `published_at`.
 - *SmartRecruiters:* the postings list (pages of 100) has no descriptions;
   each posting's own request does. A daily ingest asks only for postings
   that are new or whose list entry changed (id, title, release date, job ad,
@@ -529,7 +550,13 @@ Combinator's 429.
   takes the same rule as a remote Recruitee offer, and `location.country`
   fills in the ISO country code when the text doesn't resolve.
 - *Remote OK:* the first array element is a legal notice. Salaries are USD a
-  year, 0 means not given, and the pay bounds drop junk values.
+  year, 0 means not given, and the pay bounds drop junk values. Most of its
+  text is UTF-8 read as Latin-1 ("Weâ\u{80}\u{99}re", "dafÃ¼r"; 163 of 196
+  listings on 2026-12-10), so every field is repaired first
+  (`markup::utf8_read_as_latin1`: a Latin-1 lead character and its
+  continuation characters that decode as one UTF-8 character). It appends
+  "Please mention the word \*\*WORD\*\*" to every description, and a few
+  descriptions arrive as escaped HTML or with a literal `\n` between tags.
 - *We Work Remotely:* RSS. The all-jobs feed holds only about ten of each
   category's newest, so each category feed is read too and merged by guid;
   a failing category feed is skipped (its slug may have changed), the
@@ -567,7 +594,8 @@ Combinator's 429.
   are on-site. A failed list fails the fetch, or the labels would flip
   between ingests. `experience` is a
   level only where it names one (as SmartRecruiters'): "Mid-Senior level" and
-  "Associate" span several. No pay fields.
+  "Associate" span several. No pay fields; `posted_at` prefers `created_at`
+  over `published_on`.
 - *Y Combinator:* no JSON API; each page is Rails + Inertia with its data in
   one `data-page` attribute. Listing routes are capped (20 on the landing
   page, 36–50 per role or location) and ignore pagination, but the sitemap
@@ -599,7 +627,7 @@ Combinator's 429.
   each record's `url`, which keeps Lever's case. A crawl is read once
   (`discovery_runs`).
 - **Exa and Parallel** (board finders; `websearch.rs`): one POST per
-  ATS for each query, sharing 100 results (20 for Ashby, 16 for each other
+  ATS for each query, sharing 100 results (16 for Ashby, 14 for each other
   ATS), each limited to that
   ATS's hosts (Exa takes the board hostnames; Parallel takes the apex
   domain, which matches its subdomains, and
@@ -622,8 +650,83 @@ Combinator's 429.
   again. Excluding helps more than it seems: the boards searches find are
   the ones they find again, while most crawl-only boards never come up.
 
+**Descriptions.** `html_to_md` turns a source's HTML into Markdown with
+`htmd`, which escapes Markdown characters in text. Employers type Markdown
+into HTML fields too, so three rules in `markup.rs` run around it: HTML that
+starts escaped (`&lt;p&gt;`) is unescaped up to its first real tag; a
+literal `\n` after a closing tag and before the next tag is dropped; and in
+the Markdown, a line's `\-` list marker is unescaped, as is a pair of `\*\*`
+or `\*\*\*` runs on one line that opens before a word and closes after one.
+A lone or spaced `\*` (footnotes, "m/w/\*"), a line-leading `\*` (footnote or
+bullet), `\#` (hashtags) and `\_` stay escaped, and so does a Markdown link,
+which a source's autolinking has usually broken already. On the 2026-12-10
+database 256 of 3,903 live descriptions changed and the rest stayed byte for
+byte. Descriptions are read only at ingest, so stored listings take a change
+here when their source is ingested again (the listing's hash changes);
+listings no longer in a feed keep their text until they close.
+
+**Company logos.** Opt-in: `company_logos = true` at the top of
+config.toml. A logo is the URL a source links, kept as `companyLogo` on
+the stored job and on `Job` (search's full view and `get_jobs`, so CLI
+`--json` and MCP too), never fetched by loker. Adapters read it where the
+source keeps it (Himalayas' and Jobicy's `companyLogo`, Remote OK's
+`company_logo` or `logo`, the `<img>` We Work Remotely's description starts
+with, Workable search's `company.image`, Y Combinator's
+`company.small_logo_url`, Breezy's `company.logo_url`); the other ATS boards'
+APIs carry none. `tidy` keeps
+only an absolute `https://` URL with a host and no credentials, at most
+2,048 bytes (`normalize::logo_url`). The switch is applied in one place:
+`Store::ingest` drops the logo unless `Batch::company_logos`, so with it off
+every stored job, hash and output is byte for byte what it was before logos
+existed. Turning it on changes the hash of each listing that has a logo, so
+the next ingest of its source updates it and its job; turning it off does
+the same the other way. Like descriptions, a listing no longer in its feed
+keeps what it had until it closes, and a merged job keeps a logo while any
+of its live listings stored one. The description is untouched: We Work
+Remotely's logo stays in its Markdown as an image. Y Combinator's
+`logo_url` is a signed link that changes on every fetch and would rewrite
+every listing, so the small logo is used.
+
 **Ids.** A canonical id is `j_` plus a hash of the first listing's source and
 id, assigned once and never recomputed.
+A merge keeps the oldest job's id and deletes the others; `merged_jobs`
+(migration 0015) records where each deleted id went, written by
+`Store::ingest` once the merged job's row is gone. Its target is always the
+surviving job: a later merge of the survivor repoints the rows that named it,
+so a lookup is two keyed reads however long the chain. A deleted id that is
+assigned again drops its row. `Store::job_status` answers `Live` (active),
+`Closed` (with `closed_at`), `Merged { into }` (the survivor, which may itself
+be closed) or `Unknown`. Ids merged away before 0015 have no row and read
+`Unknown`, as do jobs deleted with no listing left (`merge_pending`,
+`rebuild_pending`), which name no survivor.
+
+**Read-only replicas.** `Store::open_read_only(path, readers)` serves a copy
+of the database that another machine writes and `sqlite3_rsync` refreshes. It
+opens with `SQLITE_OPEN_READONLY`, never creates the file, sets no
+`journal_mode`, runs no migrations and no passes, and holds up to `readers`
+connections (`Store::open` holds one). The file's bytes never change, or the
+next sync would find it changed. It refuses a database this binary would
+rewrite (`ReadOnlyError`), since search reads derived columns: `Schema` when
+the applied migrations aren't exactly the embedded ones (missing, unknown, or
+a changed checksum), `Pending(Pass)` when a row would be rebuilt, merged,
+classified, given role bits or derived again under this binary's stamps (the
+`*_pending` queries, stopped at the first row). Open the database once with a
+writable loker of the same version, then sync. The copy keeps the writer's
+WAL mode, so a reader needs `-wal` and `-shm` beside it: SQLite creates them
+when the directory is writable, and reads a read-only directory only when both
+already exist (`tests/read_only.rs`). A writing connection that closes last,
+such as the sync's, deletes them, so give the server a directory it can write. A read-only connection never checkpoints, so the
+`-wal` it leaves stays empty. `Store::data_version` is the `completed_at` of
+the newest completed ingest run, read from the newest row back: a cache key
+and the data's age. `Store::job_description` returns a job's stored
+description (`NewJob::description_md`), which no `Job` view carries:
+Markdown that `htmd` (pure mode) made from the source's HTML, with GFM
+tables; text `<` is escaped as `\<`, but link and image URLs pass through
+as written (`javascript:` included), so render and sanitize it as untrusted.
+`Store::live_source_count` counts the sources (a company board or an
+aggregator feed) with a live listing, by one index seek per source; the
+`boards` table counts only discovered boards, ingested or not. A failed run doesn't move it; nor does `loker roles
+enrich` on its own, whose changes show with the next ingest.
 
 ## Changing things
 
@@ -639,7 +742,9 @@ A company board on an existing platform (`greenhouse:<board>`) is a config line,
 not code.
 
 **A new field on a job**
-1. Optional on `NewJob`, omitted when empty (rule 5).
+1. Optional on `NewJob`, omitted when empty (rule 5). A field only some
+   installs want (`company_logo`) is dropped in `Store::ingest` behind a
+   config switch, so others' stored jobs don't change.
 2. Each adapter fills it or sets `None`; the compiler lists every one.
 3. A precedence rule in `dedup::merge`.
 4. Storage: nothing. The merged job is stored and hashed as JSON; add a
@@ -689,7 +794,7 @@ Nothing here is needed now; each change waits for its trigger.
 | Change | Trigger |
 |---|---|
 | An `Adapter` trait and shared fetch methods (JSON-LD, RSS) | About 10 adapters, or the first HTML source |
-| A read pool beside the one writer connection `Store::open` opens | A long-running server with concurrent clients (REST) |
+| A read pool beside the one writer connection `Store::open` opens (a server that only reads uses `Store::open_read_only`) | A long-running server that also writes, with concurrent clients |
 | More signals inside `dedup::cluster` (location, apply-URL domain) to tell apart listings that share a key | `sources eval` shows blocked keys hiding real separate jobs |
 | Fuzzy matching across keys (a new candidate query, e.g. by company) | `sources eval` or real use shows missed merges. A real design change, not a tweak. |
 | One query for a search's count and page (a window function), role ids as a plain column, or an estimated `total` past some size | Searches that match most of the jobs take over a second in `eval/scale` on a database people actually have |

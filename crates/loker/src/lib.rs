@@ -4,6 +4,8 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
+use chrono::{DateTime, Utc};
+
 use loker_core::api::{
     self, CONTRACT_VERSION, DiscoverParams, DiscoverReport, DoctorReport, Error, GetJobsParams,
     GetJobsResult, IngestAllReport, IngestParams, RoleEnrichReport, RolesResult, SearchParams,
@@ -14,7 +16,7 @@ use loker_core::config::{self, Config, DecisionsConfig};
 use loker_core::home::db_path;
 use loker_core::model::IngestStats;
 use loker_core::role_model::{self, LocalRoleModel};
-use loker_core::store::Store;
+use loker_core::store::{JobStatus, ReadOnlyError, Store};
 use loker_sources::HttpClient;
 
 pub struct App {
@@ -30,6 +32,34 @@ impl App {
             store: Store::open(&db_path(home)).await?,
             http: OnceLock::new(),
         })
+    }
+
+    pub async fn open_read_only(db: &Path, readers: u32) -> Result<Self, ReadOnlyError> {
+        Ok(Self {
+            home: db.parent().unwrap_or(Path::new(".")).to_path_buf(),
+            store: Store::open_read_only(db, readers).await?,
+            http: OnceLock::new(),
+        })
+    }
+
+    pub async fn data_version(&self) -> api::Result<Option<DateTime<Utc>>> {
+        Ok(self.store.data_version().await?)
+    }
+
+    pub async fn job_status(&self, id: &str) -> api::Result<JobStatus> {
+        Ok(self.store.job_status(id).await?)
+    }
+
+    pub async fn job_description(&self, id: &str) -> api::Result<Option<String>> {
+        Ok(self.store.job_description(id).await?)
+    }
+
+    pub async fn live_source_count(&self) -> api::Result<u32> {
+        Ok(self.store.live_source_count().await?)
+    }
+
+    pub async fn close(&self) {
+        self.store.close().await;
     }
 
     pub async fn search_jobs(&self, p: SearchParams) -> api::Result<SearchResult> {
@@ -53,7 +83,8 @@ impl App {
     }
 
     pub async fn ingest(&self, p: IngestParams) -> api::Result<IngestStats> {
-        loker_sources::ingest(&self.store, self.http()?, p).await
+        let company_logos = self.config()?.is_some_and(|c| c.company_logos);
+        loker_sources::ingest(&self.store, self.http()?, p, company_logos).await
     }
 
     pub async fn ingest_all(&self) -> api::Result<IngestAllReport> {
@@ -65,7 +96,9 @@ impl App {
         if config.discovery.ingest {
             sources.extend(self.discovered_boards(&config).await?);
         }
-        let mut report = loker_sources::ingest_all(&self.store, self.http()?, sources).await?;
+        let mut report =
+            loker_sources::ingest_all(&self.store, self.http()?, sources, config.company_logos)
+                .await?;
         report.notice = notice;
         if let Some(label) = provider_label(&config.providers) {
             report.roles = Some(

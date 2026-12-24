@@ -70,6 +70,7 @@ async fn replay(store: &Store, groups: &[Group]) -> anyhow::Result<(Duration, Du
                 skipped,
                 complete_ids,
                 now: chrono::Utc::now(),
+                company_logos: false,
             })
             .await?;
         write += start.elapsed();

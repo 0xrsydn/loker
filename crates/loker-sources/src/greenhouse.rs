@@ -271,6 +271,7 @@ pub fn transform(source_id: &str, board: &str, raw: Value) -> anyhow::Result<New
         apply_url: item.absolute_url,
         title: item.title,
         company: item.company_name.unwrap_or(board),
+        company_logo: None,
         seniority: None,
         category: crate::categories(item.departments.iter().filter_map(|d| d.name.as_deref())),
         employment_type: None,

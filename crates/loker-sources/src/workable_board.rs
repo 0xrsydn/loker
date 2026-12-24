@@ -259,6 +259,7 @@ pub fn transform(source_id: &str, account: &str, raw: Value) -> anyhow::Result<N
         apply_url: item.application_url.filter(|u| !u.is_empty()),
         title: item.title,
         company: item.company_name.unwrap_or_else(|| account.to_string()),
+        company_logo: None,
         seniority: item.experience.as_deref().and_then(level).map(String::from),
         category: crate::categories(
             [item.department.as_deref(), item.function.as_deref()]
@@ -275,10 +276,10 @@ pub fn transform(source_id: &str, account: &str, raw: Value) -> anyhow::Result<N
         tech_tags: Vec::new(),
         description_md,
         posted_at: item
-            .published_on
+            .created_at
             .as_deref()
-            .or(item.created_at.as_deref())
-            .and_then(date),
+            .and_then(date)
+            .or_else(|| item.published_on.as_deref().and_then(date)),
         expires_at: None,
         visa: None,
         experience: None,

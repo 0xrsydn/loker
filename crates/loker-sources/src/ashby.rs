@@ -308,6 +308,7 @@ pub fn transform(source_id: &str, board: &str, raw: Value) -> anyhow::Result<New
         apply_url: item.apply_url,
         title: item.title,
         company: board.to_string(),
+        company_logo: None,
         seniority: None,
         category: crate::categories(
             [item.department.as_deref(), item.team.as_deref()]

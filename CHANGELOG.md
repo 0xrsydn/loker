@@ -11,8 +11,36 @@ the CLI commands and flags, the MCP tools, the JSON contract in `schema/v1/`
 
 ## [Unreleased]
 
+### Added
+
+- `breezy:<board>` source for Breezy HR company boards (`loker ingest
+  breezy:<board>`), plus Breezy board URL recognition and discovery through
+  Common Crawl and web search.
+- Opt-in `company_logos = true` in `config.toml` to keep each job's company
+  logo URL (`companyLogo` in `--json`, MCP and `Job`) where a source links one
+  (Himalayas, Jobicy, Remote OK, We Work Remotely, Workable's search,
+  Y Combinator, Breezy). Off by default; loker never fetches the image.
+- `Store::open_read_only` / `App::open_read_only` for read-only database
+  replicas (such as `sqlite3_rsync`), plus `data_version`, `job_status`
+  (`Live`, `Closed`, `Merged { into }`, `Unknown`, backed by `merged_jobs` in
+  migration `0015`), `job_description` and `live_source_count`.
+
+### Changed
+
+- Listings and merged jobs keep the earliest `posted_at` ever seen across
+  re-ingests and dropped sources, and Recruitee and Workable boards prefer
+  `created_at` over `published_at` / `published_on`.
+
 ### Fixed
 
+- Description conversion unwraps escaped HTML, drops literal `\n` between
+  tags, unescapes employer-typed Markdown list items and bold runs, and
+  repairs Remote OK's UTF-8-read-as-Latin-1 text.
+- Y Combinator posting ages that exceed representable dates no longer panic
+  (they leave `posted_at` unset).
+- Breezy postings validate structured `country.id` codes against ISO 3166-1
+  alpha-2 (mapping `UK` to `GB` and rejecting non-country codes) and fall back
+  to them when localized country names do not parse as English text.
 - Country name resolution no longer picks an arbitrary first ISO entry on
   ambiguous short names (`Korea` resolves to `KR`, bare `Virgin Islands` is
   not read as `VG`), keeps comma- and parenthesis-qualified ISO names intact

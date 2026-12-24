@@ -972,3 +972,50 @@ async fn rows_derived_by_older_rules_are_derived_again_on_open() {
         other => panic!("{other:?}"),
     }
 }
+
+#[tokio::test]
+async fn any_posted_within_or_offset_keeps_every_dated_job_without_panicking() {
+    let s = store("huge-window").await;
+    let mut dated = job("jobicy", "p1", "Co", "Dated Role", Scope::Worldwide, 0.8);
+    dated.posted_at = Some(days(-400));
+    let undated = job("jobicy", "p2", "Co", "Undated Role", Scope::Worldwide, 0.8);
+    ingest(&s, "jobicy", &[dated, undated]).await;
+    let r = search_jobs(
+        &s,
+        SearchParams {
+            posted_within_days: Some(3_650),
+            view: View::Compact,
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(r.total, 1, "postedWithinDays 3650");
+    for within in [3_000_000, 100_000_000, u32::MAX] {
+        assert!(
+            matches!(
+                search_jobs(
+                    &s,
+                    SearchParams {
+                        posted_within_days: Some(within),
+                        view: View::Compact,
+                        ..Default::default()
+                    },
+                )
+                .await,
+                Err(loker_core::api::Error::Invalid(_))
+            ),
+            "postedWithinDays {within}"
+        );
+    }
+    let r = search_jobs(
+        &s,
+        SearchParams {
+            offset: Some(u32::MAX),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!((r.total, r.count, r.next_offset), (2, 0, None));
+}

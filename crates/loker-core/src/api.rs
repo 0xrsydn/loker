@@ -346,6 +346,14 @@ fn viewer(
         .transpose()
 }
 
+fn posted_after(days: u32) -> Result<String> {
+    chrono::TimeDelta::try_days(i64::from(days))
+        .and_then(|window| Utc::now().checked_sub_signed(window))
+        .filter(|t| t.year() >= 1)
+        .map(|t| t.to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
+        .ok_or_else(|| Error::Invalid("`postedWithinDays` is too large".into()))
+}
+
 pub async fn search_jobs(store: &Store, p: SearchParams) -> Result<SearchResult> {
     let limit = p.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
     let viewer = viewer(p.country.as_deref(), p.tz, &p.accept_onsite_in)?;
@@ -365,12 +373,7 @@ pub async fn search_jobs(store: &Store, p: SearchParams) -> Result<SearchResult>
                 "`postedWithinDays` must be at least 1".into(),
             ));
         }
-        Some(n) => Some(
-            Utc::now()
-                .checked_sub_signed(chrono::Duration::days(i64::from(n)))
-                .filter(|t| t.year() >= 1)
-                .ok_or_else(|| Error::Invalid("`postedWithinDays` is too large".into()))?,
-        ),
+        Some(n) => Some(posted_after(n)?),
         None => None,
     };
 
@@ -383,7 +386,7 @@ pub async fn search_jobs(store: &Store, p: SearchParams) -> Result<SearchResult>
         accept_onsite: viewer
             .as_ref()
             .is_some_and(|v| !v.accept_onsite_in.is_empty()),
-        posted_after: posted_after.map(|t| t.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)),
+        posted_after,
         seniority: (!p.seniority.is_empty())
             .then(|| serde_json::to_string(&p.seniority))
             .transpose()
@@ -1132,7 +1135,7 @@ pub fn live_checks(r: &VerifyReport) -> Vec<DoctorCheck> {
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct IngestParams {
-    /// Source instance: `himalayas`, `jobicy`, `remoteok`, `weworkremotely`, `lokerid`, `dealls`, `glints`, `workable`, `ycombinator`, `greenhouse:<board>`, `ashby:<board>`, `lever:<site>`, `recruitee:<board>`, `smartrecruiters:<company>`, `workable:<account>`.
+    /// Source instance: `himalayas`, `jobicy`, `remoteok`, `weworkremotely`, `lokerid`, `dealls`, `glints`, `workable`, `ycombinator`, `greenhouse:<board>`, `ashby:<board>`, `breezy:<board>`, `lever:<site>`, `recruitee:<board>`, `smartrecruiters:<company>`, `workable:<account>`.
     pub source: String,
     /// Pages to fetch where the source paginates (himalayas and workable: 20 jobs a page; lokerid: 21 jobs a page, at most 20 pages; dealls: 55 jobs a page; glints: 100 jobs per sitemap file plus a 15-bucket recent-search pass; ycombinator: 40 companies a page), default 3, at most 50.
     pub pages: Option<u32>,

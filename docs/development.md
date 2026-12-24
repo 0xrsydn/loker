@@ -51,8 +51,17 @@ prints exactly what the MCP tool returns as structured content.
 | Crate | Role |
 |---|---|
 | `loker-core` | Domain model, eligibility verdicts, `normalize` (match keys, URLs, pay, locations), `dedup` (which listings are one job and what that job says, with no IO), the SQLite store that loads rows for those rules and writes their answers, and `api`: the typed v1 contract plus the store-only operations. No transport code. |
-| `loker-sources` | Adapters (`fetch` + `transform` each): Himalayas, Jobicy, Remote OK, We Work Remotely, Loker.id, Dealls, Glints, Y Combinator, Workable (search and boards), Greenhouse, Ashby, Lever, Recruitee, SmartRecruiters; `Source` dispatch and `ingest`, the one fetch → transform → store path |
+| `loker-sources` | Adapters (`fetch` + `transform` each): Himalayas, Jobicy, Remote OK, We Work Remotely, Loker.id, Dealls, Glints, Y Combinator, Workable (search and boards), Greenhouse, Ashby, Breezy, Lever, Recruitee, SmartRecruiters; `Source` dispatch and `ingest`, the one fetch → transform → store path |
 | `loker` | `App`, the handle every adapter holds; the CLI (`main.rs`) and MCP adapter (`mcp.rs`) |
+
+`App::open_read_only(db, readers)` opens a copy of the database that something
+else keeps up to date (a `sqlite3_rsync` replica) for reading only: a pool of
+`readers` connections, no migrations, nothing written, and no `config.toml` or
+home needed. It refuses a database written by another version of loker, and
+adds `data_version` (when the last ingest finished), `job_status` (live,
+closed, merged into another job, or unknown), `job_description` (the stored
+Markdown) and `live_source_count` to the read methods.
+[ARCHITECTURE.md](../ARCHITECTURE.md) has the details.
 
 The v1 contract is committed as JSON Schemas in `schema/v1/` (`loker schema
 --out schema/v1` regenerates them); a test fails if the code and the committed

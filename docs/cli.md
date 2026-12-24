@@ -16,8 +16,8 @@ loker stats                            # what is stored
 One source at a time:
 
 ```sh
-loker ingest ashby:clera               # one company's board: ashby:<slug>, greenhouse:<slug>, lever:<site>,
-                                       #   recruitee:<slug>, smartrecruiters:<company>, workable:<account>
+loker ingest ashby:clera               # one company's board: ashby:<slug>, breezy:<slug>, greenhouse:<slug>,
+                                       #   lever:<site>, recruitee:<slug>, smartrecruiters:<company>, workable:<account>
 loker ingest remoteok                  # also: jobicy, weworkremotely
 loker ingest lokerid --pages 3         # Loker.id, the Indonesian job board: on-site, hybrid and remote
 loker ingest dealls --pages 3          # Dealls, Indonesian jobs: 55 listings per page, one detail request each

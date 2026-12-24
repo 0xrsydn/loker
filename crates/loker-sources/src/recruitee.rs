@@ -158,6 +158,7 @@ pub fn transform(source_id: &str, board: &str, raw: Value) -> anyhow::Result<New
         apply_url: item.careers_apply_url,
         title: item.title,
         company: item.company_name.unwrap_or(board),
+        company_logo: None,
         seniority: item.experience_code.map(|c| c.replace('_', " ")),
         category: crate::categories(item.department.as_deref()),
         employment_type: item.employment_type_code.as_deref().map(contract),
@@ -173,10 +174,10 @@ pub fn transform(source_id: &str, board: &str, raw: Value) -> anyhow::Result<New
         tech_tags: Vec::new(),
         description_md,
         posted_at: item
-            .published_at
+            .created_at
             .as_deref()
-            .or(item.created_at.as_deref())
-            .and_then(timestamp),
+            .and_then(timestamp)
+            .or_else(|| item.published_at.as_deref().and_then(timestamp)),
         expires_at: item.close_at.as_deref().and_then(timestamp),
         visa: None,
         experience: None,

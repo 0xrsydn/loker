@@ -44,6 +44,7 @@ pub fn transform(raw: Value) -> anyhow::Result<NewJob> {
         apply_url: Some(url),
         title,
         company,
+        company_logo: s("companyLogo"),
         seniority: s("jobLevel")
             .map(|l| l.to_lowercase())
             .filter(|l| l != "any" && l != "director"),

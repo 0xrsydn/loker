@@ -33,7 +33,7 @@
       ]
     },
     "source": {
-      "description": "Source instance: `himalayas`, `jobicy`, `remoteok`, `weworkremotely`, `lokerid`, `dealls`, `glints`, `workable`, `ycombinator`, `greenhouse:<board>`, `ashby:<board>`, `lever:<site>`, `recruitee:<board>`, `smartrecruiters:<company>`, `workable:<account>`.",
+      "description": "Source instance: `himalayas`, `jobicy`, `remoteok`, `weworkremotely`, `lokerid`, `dealls`, `glints`, `workable`, `ycombinator`, `greenhouse:<board>`, `ashby:<board>`, `breezy:<board>`, `lever:<site>`, `recruitee:<board>`, `smartrecruiters:<company>`, `workable:<account>`.",
       "type": "string"
     }
   },

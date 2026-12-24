@@ -1,4 +1,5 @@
 pub mod ashby;
+pub mod breezy;
 pub mod commoncrawl;
 pub mod dealls;
 pub mod decisions;
@@ -9,6 +10,7 @@ pub mod himalayas;
 pub mod jobicy;
 pub mod lever;
 pub mod lokerid;
+pub mod markup;
 pub mod recruitee;
 pub mod remoteok;
 pub mod smartrecruiters;
@@ -57,6 +59,7 @@ pub const SOURCES: &[&str] = &[
     "glints",
     "greenhouse:<board>",
     "ashby:<board>",
+    "breezy:<board>",
     "lever:<site>",
     "recruitee:<board>",
     "smartrecruiters:<company>",
@@ -76,6 +79,7 @@ pub enum Source {
     Glints,
     Greenhouse(String),
     Ashby(String),
+    Breezy(String),
     Lever(String),
     Recruitee(String),
     SmartRecruiters(String),
@@ -111,6 +115,7 @@ impl Source {
             },
             Some(("greenhouse", b)) => Ok(Source::Greenhouse(board(b)?)),
             Some(("ashby", b)) => Ok(Source::Ashby(board(b)?)),
+            Some(("breezy", b)) => Ok(Source::Breezy(board(b)?)),
             Some(("lever", b)) => Ok(Source::Lever(board(b)?)),
             Some(("recruitee", b)) => Ok(Source::Recruitee(board(b)?)),
             Some(("smartrecruiters", b)) => Ok(Source::SmartRecruiters(board(b)?)),
@@ -132,6 +137,7 @@ impl Source {
             Source::Glints => glints::SOURCE_ID.into(),
             Source::Greenhouse(b) => format!("greenhouse:{}", b.to_lowercase()),
             Source::Ashby(b) => format!("ashby:{}", b.to_lowercase()),
+            Source::Breezy(b) => format!("breezy:{}", b.to_lowercase()),
             Source::Lever(b) => format!("lever:{}", b.to_lowercase()),
             Source::Recruitee(b) => format!("recruitee:{}", b.to_lowercase()),
             Source::SmartRecruiters(b) => format!("smartrecruiters:{}", b.to_lowercase()),
@@ -143,6 +149,7 @@ impl Source {
         match self {
             Source::Greenhouse(_)
             | Source::Ashby(_)
+            | Source::Breezy(_)
             | Source::Lever(_)
             | Source::Recruitee(_)
             | Source::SmartRecruiters(_)
@@ -161,6 +168,11 @@ impl Source {
 
     pub fn posting_country(&self, raw: &Value) -> Option<String> {
         match self {
+            Source::Breezy(_) => raw
+                .pointer("/location/country/id")
+                .or_else(|| raw.pointer("/locations/0/country/id"))
+                .and_then(Value::as_str)
+                .and_then(alpha2),
             Source::Lever(_) => raw.get("country").and_then(Value::as_str).and_then(alpha2),
             Source::Recruitee(_) => raw
                 .get("country_code")
@@ -201,6 +213,7 @@ impl Source {
             | Source::Glints
             | Source::Greenhouse(_)
             | Source::Ashby(_)
+            | Source::Breezy(_)
             | Source::Lever(_)
             | Source::Recruitee(_)
             | Source::SmartRecruiters(_)
@@ -220,6 +233,7 @@ impl Source {
             | Source::Glints
             | Source::Greenhouse(_)
             | Source::Ashby(_)
+            | Source::Breezy(_)
             | Source::Lever(_)
             | Source::Recruitee(_)
             | Source::SmartRecruiters(_)
@@ -240,6 +254,7 @@ impl Source {
             | Source::Glints
             | Source::Greenhouse(_)
             | Source::Ashby(_)
+            | Source::Breezy(_)
             | Source::Lever(_)
             | Source::Recruitee(_)
             | Source::SmartRecruiters(_)
@@ -254,6 +269,7 @@ impl Source {
         match self {
             Source::Greenhouse(_)
             | Source::Ashby(_)
+            | Source::Breezy(_)
             | Source::Lever(_)
             | Source::Recruitee(_)
             | Source::SmartRecruiters(_) => Some(raw.get("id").and_then(as_string)),
@@ -283,6 +299,7 @@ impl Source {
             Source::Glints => "glints.com",
             Source::Greenhouse(_) => "boards-api.greenhouse.io",
             Source::Ashby(_) => "api.ashbyhq.com",
+            Source::Breezy(_) => "breezy.hr",
             Source::Lever(_) => "api.lever.co",
             Source::Recruitee(_) => "recruitee.com",
             Source::SmartRecruiters(_) => "api.smartrecruiters.com",
@@ -323,6 +340,13 @@ impl Source {
             Source::Glints => glints::fetch(client, pages, store).await,
             Source::Greenhouse(b) => greenhouse::fetch(client, b).await,
             Source::Ashby(b) => ashby::fetch(client, b).await,
+            Source::Breezy(b) => {
+                let stored = match store {
+                    Some(s) => Some(s.live_raw(&self.id()).await?),
+                    None => None,
+                };
+                breezy::fetch(client, b, stored).await
+            }
             Source::Lever(b) => lever::fetch(client, b).await,
             Source::Recruitee(b) => recruitee::fetch(client, b).await,
             Source::SmartRecruiters(b) => {
@@ -350,6 +374,7 @@ impl Source {
             Source::Glints => glints::transform(raw),
             Source::Greenhouse(b) => greenhouse::transform(&id, b, raw),
             Source::Ashby(b) => ashby::transform(&id, b, raw),
+            Source::Breezy(b) => breezy::transform(&id, b, raw),
             Source::Lever(b) => lever::transform(&id, b, raw),
             Source::Recruitee(b) => recruitee::transform(&id, b, raw),
             Source::SmartRecruiters(b) => smartrecruiters::transform(&id, b, raw),
@@ -359,6 +384,7 @@ impl Source {
     pub fn board(&self) -> Option<Board> {
         match self {
             Source::Ashby(slug) => Board::new(Ats::Ashby, slug),
+            Source::Breezy(slug) => Board::new(Ats::Breezy, slug),
             Source::Greenhouse(slug) => Board::new(Ats::Greenhouse, slug),
             Source::Lever(slug) => Board::new(Ats::Lever, slug),
             Source::Recruitee(slug) => Board::new(Ats::Recruitee, slug),
@@ -381,6 +407,7 @@ impl From<&Board> for Source {
     fn from(b: &Board) -> Self {
         match b.ats {
             Ats::Ashby => Source::Ashby(b.slug.clone()),
+            Ats::Breezy => Source::Breezy(b.slug.clone()),
             Ats::Greenhouse => Source::Greenhouse(b.slug.clone()),
             Ats::Lever => Source::Lever(b.slug.clone()),
             Ats::Recruitee => Source::Recruitee(b.slug.clone()),
@@ -613,15 +640,21 @@ fn fetch_all(
     )
 }
 
-pub async fn ingest(store: &Store, client: &HttpClient, p: IngestParams) -> Result<IngestStats> {
+pub async fn ingest(
+    store: &Store,
+    client: &HttpClient,
+    p: IngestParams,
+    company_logos: bool,
+) -> Result<IngestStats> {
     let fetched = fetch_batch(client, &p, Some(store)).await;
-    store_fetched(store, &p.source, fetched).await
+    store_fetched(store, &p.source, fetched, company_logos).await
 }
 
 async fn store_fetched(
     store: &Store,
     source: &str,
     fetched: Result<Fetched>,
+    company_logos: bool,
 ) -> Result<IngestStats> {
     let source = Source::parse(source)?;
     let board = source.board();
@@ -658,6 +691,7 @@ async fn store_fetched(
             skipped: f.errors.len() as u32,
             complete_ids: f.complete_ids,
             now: chrono::Utc::now(),
+            company_logos,
         })
         .await?;
     if stats.held > 0 {
@@ -712,6 +746,7 @@ pub async fn ingest_all(
     store: &Store,
     client: &HttpClient,
     sources: Vec<IngestParams>,
+    company_logos: bool,
 ) -> Result<IngestAllReport> {
     if sources.is_empty() {
         return Err(Error::Invalid(
@@ -723,7 +758,7 @@ pub async fn ingest_all(
     let mut fetches = fetch_all(client, Some(store), sources);
     while let Some((i, fetched)) = fetches.next().await {
         let source = names[i].clone();
-        let outcome = match store_fetched(store, &source, joined(fetched)).await {
+        let outcome = match store_fetched(store, &source, joined(fetched), company_logos).await {
             Ok(stats) => IngestOutcome {
                 source,
                 stats: Some(stats),
@@ -1102,7 +1137,11 @@ where
 
 fn html_to_md(html: Option<&str>) -> anyhow::Result<Option<String>> {
     match html.map(str::trim).filter(|h| !h.is_empty()) {
-        Some(h) => Ok(Some(htmd::convert(h)?)),
+        Some(h) => {
+            let h = markup::unwrap_escaped_html(h);
+            let h = markup::drop_escaped_newlines(&h);
+            Ok(Some(markup::employer_markdown(&htmd::convert(&h)?)))
+        }
         None => Ok(None),
     }
 }

@@ -467,6 +467,7 @@ pub fn transform(raw: Value) -> anyhow::Result<NewJob> {
         apply_url,
         title,
         company,
+        company_logo: None,
         seniority,
         category,
         employment_type,

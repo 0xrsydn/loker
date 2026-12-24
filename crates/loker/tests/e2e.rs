@@ -426,6 +426,7 @@ fn himalayas() -> Vec<Value> {
         json!({
             "guid": "https://himalayas.app/companies/acme/jobs/backend-engineer",
             "title": "Backend Engineer", "companyName": "Acme",
+            "companyLogo": "https://cdn-images.himalayas.app/acme.png",
             "applicationLink": "https://himalayas.app/companies/acme/jobs/backend-engineer?utm_source=api",
             "locationRestrictions": [], "timezoneRestrictions": [],
             "minSalary": 120000, "maxSalary": 150000, "currency": "USD", "salaryPeriod": "annual",
@@ -497,7 +498,8 @@ fn ashby() -> Vec<Value> {
 fn jobicy() -> Vec<Value> {
     vec![json!({
         "id": 9001, "url": "https://jobicy.com/jobs/9001-writer", "jobTitle": "Writer",
-        "companyName": "Initech", "jobGeo": "Anywhere", "jobType": "['Full-Time']", "jobLevel": "Any",
+        "companyName": "Initech", "companyLogo": "https://jobicy.com/data/initech.webp",
+        "jobGeo": "Anywhere", "jobType": "['Full-Time']", "jobLevel": "Any",
         "salaryMin": 50000, "salaryMax": 60000, "salaryCurrency": "USD", "salaryPeriod": "yearly",
         "pubDate": "2026-09-24T10:00:00+00:00", "jobDescription": "<p>Words.</p>"
     })]
@@ -1137,6 +1139,12 @@ fn pipeline_end_to_end() {
         );
     }
 
+    let all = home.json(&["search", "--limit", "100", "--json"]);
+    assert!(
+        !all.to_string().contains("companyLogo"),
+        "without company_logos in config.toml no logo is stored or shown: {all:#}"
+    );
+
     let reverse = Home::new("reverse", &stub);
     for s in ORDER.iter().rev() {
         reverse.ingest(s);
@@ -1467,6 +1475,66 @@ fn contract_schemas_match_committed_v1() {
     );
 }
 
+#[tokio::test]
+async fn a_read_only_app_needs_only_the_database() {
+    let stub = stub();
+    let home = Home::new("read-only", &stub);
+    home.ingest("jobicy");
+    home.ingest("remoteok");
+    let cli = home.json(&["search", "--json"]);
+    let cli_stats = home.json(&["stats", "--json"]);
+
+    let app = loker::App::open_read_only(&home.dir.join("loker.db"), 2)
+        .await
+        .unwrap();
+    assert!(app.config().unwrap().is_none());
+    let r = app
+        .search_jobs(loker_core::api::SearchParams::default())
+        .await
+        .unwrap();
+    assert_eq!(Value::from(r.total), cli["total"]);
+    assert_eq!(
+        Value::from(app.stats().await.unwrap().total),
+        cli_stats["total"]
+    );
+    assert!(!app.list_roles().roles.is_empty());
+    let first = cli["jobs"][0]["id"].as_str().unwrap();
+    let got = app
+        .get_jobs(loker_core::api::GetJobsParams {
+            ids: vec![first.to_string()],
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(got.jobs.len(), 1);
+    assert_eq!(
+        app.job_status(first).await.unwrap(),
+        loker_core::store::JobStatus::Live
+    );
+    assert_eq!(
+        app.job_status("j_0000000000").await.unwrap(),
+        loker_core::store::JobStatus::Unknown
+    );
+    let writer = cli["jobs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|j| j["title"] == "Writer")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap();
+    assert_eq!(
+        app.job_description(writer).await.unwrap().as_deref(),
+        Some("Words.")
+    );
+    assert_eq!(app.live_source_count().await.unwrap(), 2);
+    let version = app.data_version().await.unwrap();
+    assert!(version.is_some());
+    home.ingest("jobicy");
+    assert!(app.data_version().await.unwrap() > version);
+    app.close().await;
+}
+
 #[test]
 fn an_ashby_slug_keeps_its_spaces_and_case() {
     let stub = stub();
@@ -1648,11 +1716,11 @@ fn discover_asks_a_search_engine_for_board_pages() {
     assert_eq!(r["finder"], "exa");
     assert_eq!(
         (&r["found"], &r["unreadable"]),
-        (&json!(2), &json!(12)),
+        (&json!(2), &json!(14)),
         "a board named by a job page and its own page counts once: {r:#}"
     );
     assert!(
-        (r["costUsd"].as_f64().unwrap() - 12.0 * 0.097).abs() < 1e-9,
+        (r["costUsd"].as_f64().unwrap() - 14.0 * 0.097).abs() < 1e-9,
         "{r:#}"
     );
     assert_eq!(r["checked"]["live"], 2);
@@ -1669,25 +1737,26 @@ fn discover_asks_a_search_engine_for_board_pages() {
     };
     let sent = |i: usize, field: &str| stub.bodies.lock().unwrap()[i].pointer(field).cloned();
     assert_eq!(
-        (0..6)
+        (0..7)
             .map(|i| (
                 sent(i, "/includeDomains/0").unwrap(),
                 sent(i, "/numResults").unwrap()
             ))
             .collect::<Vec<_>>(),
         [
-            (json!("jobs.ashbyhq.com"), json!(20)),
-            (json!("boards.greenhouse.io"), json!(16)),
-            (json!("jobs.lever.co"), json!(16)),
-            (json!("recruitee.com"), json!(16)),
-            (json!("jobs.smartrecruiters.com"), json!(16)),
-            (json!("apply.workable.com"), json!(16)),
+            (json!("jobs.ashbyhq.com"), json!(16)),
+            (json!("breezy.hr"), json!(14)),
+            (json!("boards.greenhouse.io"), json!(14)),
+            (json!("jobs.lever.co"), json!(14)),
+            (json!("recruitee.com"), json!(14)),
+            (json!("jobs.smartrecruiters.com"), json!(14)),
+            (json!("apply.workable.com"), json!(14)),
         ],
         "a query is one search per ATS, sharing 100 results"
     );
     assert!(excluded(0, "/excludeDomains").is_empty());
     assert!(
-        excluded(7, "/excludeDomains").contains(&"job-boards.greenhouse.io/acme".to_string()),
+        excluded(9, "/excludeDomains").contains(&"job-boards.greenhouse.io/acme".to_string()),
         "a query leaves out what the one before it found"
     );
 
@@ -1710,7 +1779,7 @@ fn discover_asks_a_search_engine_for_board_pages() {
     );
     assert!(r.get("costUsd").is_none(), "Parallel states no cost");
     assert_eq!(
-        excluded(13, "/advanced_settings/source_policy/exclude_domains"),
+        excluded(16, "/advanced_settings/source_policy/exclude_domains"),
         ["job-boards.greenhouse.io/acme"],
         "each ATS's search leaves out that ATS's known boards"
     );
@@ -1724,8 +1793,8 @@ fn discover_asks_a_search_engine_for_board_pages() {
     };
     assert_eq!(
         (searches("/search"), searches("/v1/search")),
-        (12, 72),
-        "six searches per query, a dozen queries by default"
+        (14, 84),
+        "seven searches per query, a dozen queries by default"
     );
     home.json(&[
         "discover",
@@ -1736,7 +1805,7 @@ fn discover_asks_a_search_engine_for_board_pages() {
         "--again",
         "--json",
     ]);
-    assert_eq!(searches("/search"), 18, "--again sends a query anew");
+    assert_eq!(searches("/search"), 21, "--again sends a query anew");
 
     let out = home
         .cmd(&["discover", "--from", "exa", "--query", "unseen", "--json"])
@@ -1909,6 +1978,80 @@ fn the_skill_and_the_help_name_what_exists() {
         commands += usize::from(!path.is_empty());
     }
     assert!(commands >= 10, "the skill names {commands} commands");
+}
+
+#[test]
+fn company_logos_show_once_config_turns_them_on() {
+    let stub = stub();
+    let home = Home::new("logos", &stub);
+    std::fs::create_dir_all(&home.dir).unwrap();
+    let config = |on: bool| {
+        std::fs::write(
+            home.dir.join("config.toml"),
+            format!("version = 1\ncompany_logos = {on}\n"),
+        )
+        .unwrap()
+    };
+    config(false);
+    for s in ["himalayas", "greenhouse:acme", "jobicy", "lever:initech"] {
+        home.ingest(s);
+    }
+    let logos = |home: &Home| {
+        let r = home.json(&["search", "--limit", "100", "--json"]);
+        r["jobs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|j| {
+                Some((
+                    j["title"].as_str()?.to_string(),
+                    j.get("companyLogo")?.clone(),
+                ))
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(logos(&home), vec![]);
+
+    config(true);
+    let stats = home.ingest("himalayas");
+    assert_eq!(
+        (stats["updated"].as_u64(), stats["unchanged"].as_u64()),
+        (Some(1), Some(1)),
+        "only the listing with a logo changes: {stats}"
+    );
+    home.ingest("jobicy");
+    let mut shown = logos(&home);
+    shown.sort_by(|a, b| a.0.cmp(&b.0));
+    assert_eq!(
+        shown,
+        vec![
+            (
+                "Backend Engineer".to_string(),
+                json!("https://cdn-images.himalayas.app/acme.png")
+            ),
+            (
+                "Writer".to_string(),
+                json!("https://jobicy.com/data/initech.webp")
+            ),
+        ],
+        "a merged job takes an aggregator's logo when the employer board has none"
+    );
+    let id = home.json(&["search", "writer", "--json"])["jobs"][0]["id"].clone();
+    let mcp = home.mcp_call("get_jobs", json!({"ids": [id]}));
+    assert_eq!(
+        mcp["structuredContent"]["jobs"][0]["companyLogo"],
+        "https://jobicy.com/data/initech.webp"
+    );
+
+    config(false);
+    for s in ["himalayas", "jobicy"] {
+        assert_eq!(
+            home.ingest(s)["updated"],
+            1,
+            "{s}: off again drops the logo"
+        );
+    }
+    assert_eq!(logos(&home), vec![]);
 }
 
 #[test]

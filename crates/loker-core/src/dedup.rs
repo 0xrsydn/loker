@@ -69,6 +69,10 @@ pub struct Resolved {
 
 pub fn resolve(linked: Vec<Linked>) -> Option<Resolved> {
     let active = linked.iter().any(|l| l.live);
+    let earliest_posted = linked
+        .iter()
+        .filter_map(|l| l.job.as_ref()?.posted_at)
+        .min();
     let mut members: Vec<_> = linked
         .into_iter()
         .filter(|l| l.live || !active)
@@ -79,10 +83,9 @@ pub fn resolve(linked: Vec<Linked>) -> Option<Resolved> {
     }
     members.sort_by(|a, b| a.0.cmp(&b.0));
     let jobs: Vec<NewJob> = members.into_iter().map(|(_, j)| j).collect();
-    Some(Resolved {
-        job: merge(&jobs),
-        active,
-    })
+    let mut job = merge(&jobs);
+    job.posted_at = earliest_posted;
+    Some(Resolved { job, active })
 }
 
 fn names_places(e: &crate::model::Eligibility) -> bool {
@@ -126,6 +129,7 @@ fn merge(jobs: &[NewJob]) -> NewJob {
             .or_else(|| Some(primary.source_url.clone())),
         title: primary.title.clone(),
         company: primary.company.clone(),
+        company_logo: first(|j| j.company_logo.clone()),
         seniority: first(|j| j.seniority.clone()),
         employment_type: first(|j| j.employment_type.clone()),
         category: {
