@@ -518,10 +518,21 @@ pub fn job_from_raw(
             job.eligibility.evidence = Some(format!(
                 "Greenhouse offices list {places}; location does not name a place (may be the employer's office, not a limit)"
             ));
-        } else if names_a_place(job.eligibility.raw.as_deref().unwrap_or(""))
-            && let Some(country) = posting_country
-        {
-            job.eligibility.countries = vec![country];
+        } else if let Some(country) = posting_country {
+            if names_a_place(job.eligibility.raw.as_deref().unwrap_or("")) {
+                job.eligibility.countries = vec![country];
+            } else if matches!(source, Source::Lever(_)) {
+                job.eligibility.countries = vec![country.clone()];
+                job.eligibility.elsewhere = if eligibility_text::open_wider(description) {
+                    Elsewhere::Open
+                } else {
+                    Elsewhere::NotStated
+                };
+                job.eligibility.confidence = 0.4;
+                job.eligibility.evidence = Some(format!(
+                    "Lever country lists {country}; location does not name a place (may be the employer's country, not a limit)"
+                ));
+            }
         }
     }
     Ok(job)

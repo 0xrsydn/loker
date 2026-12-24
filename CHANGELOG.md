@@ -26,6 +26,9 @@ the CLI commands and flags, the MCP tools, the JSON contract in `schema/v1/`
   Location`, `Country`), and `offices` when `location.name` omits a place or
   workplace, keeping non-remote offices on bare `"Remote"` postings at
   `elsewhere: not_stated`.
+- Remote Lever postings whose location is just `"Remote"` now fall back to
+  Lever's `country` field after reading the description, with
+  `elsewhere: not_stated` (or `open` when the description hints so).
 
 ## [0.1.1] - 2026-12-20
 
