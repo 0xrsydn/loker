@@ -292,7 +292,7 @@ async fn main() -> anyhow::Result<ExitCode> {
             Err(io_err) => return Err(io_err.into()),
         },
     };
-    let mut out = BufWriter::new(io::stdout().lock());
+    let mut out = BufWriter::new(io::stdout());
     let outcome = run(cli, &mut out).await;
     let flush = finish_write(out.flush());
     match (outcome, flush) {
