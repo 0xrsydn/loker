@@ -39,10 +39,6 @@ pub async fn fetch(
 ) -> anyhow::Result<Vec<Value>> {
     let pages = pages.clamp(1, MAX_PAGES) as usize;
     let device = device_id();
-    let stored: HashMap<String, Value> = match store {
-        Some(store) => store.live_raw(SOURCE_ID).await?,
-        None => HashMap::new(),
-    };
     let index_url = crate::url(BASE, SITEMAP_INDEX_PATH);
     let index = ask_text(&index_url, || sitemap_request(client, &index_url, &device))
         .await?
@@ -60,6 +56,19 @@ pub async fn fetch(
     if recent.is_empty() {
         anyhow::bail!("glints recent search: returned no jobs");
     }
+    let mut stored: HashMap<String, Value> = match store {
+        Some(store) => {
+            let mut lookup: Vec<String> = recent
+                .iter()
+                .map(|(id, _)| id.clone())
+                .chain(sitemap_ids.iter().cloned())
+                .collect();
+            lookup.sort_unstable();
+            lookup.dedup();
+            store.live_raw_ids(SOURCE_ID, &lookup).await?
+        }
+        None => HashMap::new(),
+    };
     let mut wanted: Vec<String> = Vec::new();
     let mut reused: Vec<Value> = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();
@@ -68,11 +77,15 @@ pub async fn fetch(
             if !seen.insert(id.clone()) {
                 continue;
             }
-            match stored.get(&id) {
-                Some(kept) if !needs_detail(Some(kept), updated_at.as_deref()) => {
-                    reused.push(kept.clone());
+            if stored
+                .get(&id)
+                .is_some_and(|kept| !needs_detail(Some(kept), updated_at.as_deref()))
+            {
+                if let Some(kept) = stored.remove(&id) {
+                    reused.push(kept);
                 }
-                _ => wanted.push(id),
+            } else {
+                wanted.push(id);
             }
         }
     }
@@ -80,11 +93,12 @@ pub async fn fetch(
         if !seen.insert(id.clone()) {
             continue;
         }
-        match stored.get(&id) {
-            Some(kept) => reused.push(kept.clone()),
+        match stored.remove(&id) {
+            Some(kept) => reused.push(kept),
             None => wanted.push(id),
         }
     }
+    drop(stored);
     if store.is_none() {
         wanted.truncate(VERIFY_DETAILS);
     }

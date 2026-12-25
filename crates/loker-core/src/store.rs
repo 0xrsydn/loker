@@ -22,6 +22,7 @@ use crate::role_model::{self, LocalRoleModel};
 #[derive(Clone)]
 pub struct Store {
     pool: SqlitePool,
+    read_pool: SqlitePool,
 }
 
 const OUTDATED_LISTINGS: &str =
@@ -67,10 +68,26 @@ const LISTINGS_OF_CANONICALS: &str =
      FROM source_jobs WHERE canonical_job_id IN (SELECT value FROM json_each(?1))";
 
 const CLASSIFY_PENDING: &str =
-    "SELECT id, job FROM canonical_jobs WHERE role_stamp < ?1 OR role_stamp > ?1";
+    "SELECT id, job FROM canonical_jobs WHERE role_stamp < ?1 OR role_stamp > ?1 LIMIT ?2";
 
 const ROLE_BITS_PENDING: &str =
-    "SELECT id, role FROM canonical_jobs WHERE role IS NOT NULL AND role_bits = 0";
+    "SELECT id, role FROM canonical_jobs WHERE role IS NOT NULL AND role_bits = 0 LIMIT ?1";
+
+const ROLE_ANSWERS_BY_KEYS: &str =
+    "SELECT key, answer FROM role_answers WHERE key IN (SELECT value FROM json_each(?1))";
+
+const ROLE_ANSWER_MODELS_BY_KEYS: &str =
+    "SELECT key, model, answer FROM role_answers WHERE key IN (SELECT value FROM json_each(?1))";
+
+const LIVE_RAW_BY_IDS: &str = "SELECT source_job_id, raw_data FROM source_jobs
+     WHERE source_id = ?1 AND source_job_id IN (SELECT value FROM json_each(?2)) AND +status = 'live'";
+
+const LIVE_RAW_PAGE: &str = "SELECT source_job_id, raw_data FROM source_jobs
+     WHERE source_id = ?1 AND source_job_id > ?2 AND +status = 'live'
+     ORDER BY source_job_id LIMIT ?3";
+
+const ACTIVE_JOBS_BY_IDS: &str =
+    "SELECT id, job FROM canonical_jobs WHERE id IN (SELECT value FROM json_each(?1))";
 
 const LAST_RUNS: &str = "SELECT r.* FROM ingestion_runs r
      JOIN (SELECT max(id) AS id FROM ingestion_runs GROUP BY source_id) m ON m.id = r.id
@@ -80,7 +97,8 @@ const LISTING_OF_ID: &str = "SELECT canonical_job_id, content_hash, company_key,
             json_extract(job, '$.postedAt') AS posted_at
      FROM source_jobs WHERE source_id = ? AND source_job_id = ?";
 
-const REBUILD_PENDING: &str = "SELECT id, last_seen FROM canonical_jobs WHERE content_hash = ''";
+const REBUILD_PENDING: &str =
+    "SELECT id, last_seen FROM canonical_jobs WHERE content_hash = '' LIMIT ?1";
 const SCOPE_COUNTS: &str = "SELECT scope, count(*) AS n FROM canonical_jobs WHERE status = 'active' GROUP BY scope ORDER BY n DESC";
 const LAST_COMPLETED_RUN: &str =
     "SELECT completed_at FROM ingestion_runs WHERE status = 'completed' ORDER BY id DESC LIMIT 1";
@@ -256,7 +274,16 @@ impl Store {
             .connect_with(opts)
             .await?;
         MIGRATOR.run(&pool).await?;
-        let store = Self { pool };
+        let read_opts = SqliteConnectOptions::from_str("sqlite://")?
+            .filename(path)
+            .read_only(true)
+            .busy_timeout(Duration::from_secs(5))
+            .pragma("cache_size", "-8192");
+        let read_pool = SqlitePoolOptions::new()
+            .max_connections(4)
+            .connect_with(read_opts)
+            .await?;
+        let store = Self { pool, read_pool };
         store.rebuild_pending().await?;
         store.merge_pending().await?;
         store.classify_pending().await?;
@@ -275,9 +302,10 @@ impl Store {
             .max_connections(readers.max(1))
             .connect_with(opts)
             .await?;
-        let store = Self { pool };
+        let read_pool = pool.clone();
+        let store = Self { pool, read_pool };
         if let Err(e) = store.check_versions().await {
-            store.pool.close().await;
+            store.close().await;
             return Err(e);
         }
         Ok(store)
@@ -329,7 +357,9 @@ impl Store {
     }
 
     async fn pending_pass(&self) -> Result<Option<Pass>, sqlx::Error> {
-        let rebuild = sqlx::query(REBUILD_PENDING).fetch_optional(&self.pool);
+        let rebuild = sqlx::query(REBUILD_PENDING)
+            .bind(1)
+            .fetch_optional(&self.pool);
         if rebuild.await?.is_some() {
             return Ok(Some(Pass::Rebuild));
         }
@@ -337,11 +367,13 @@ impl Store {
         if merge.fetch_optional(&self.pool).await?.is_some() {
             return Ok(Some(Pass::Merge));
         }
-        let classify = sqlx::query(CLASSIFY_PENDING).bind(classify::STAMP);
+        let classify = sqlx::query(CLASSIFY_PENDING).bind(classify::STAMP).bind(1);
         if classify.fetch_optional(&self.pool).await?.is_some() {
             return Ok(Some(Pass::Classify));
         }
-        let role_bits = sqlx::query(ROLE_BITS_PENDING).fetch_optional(&self.pool);
+        let role_bits = sqlx::query(ROLE_BITS_PENDING)
+            .bind(1)
+            .fetch_optional(&self.pool);
         if role_bits.await?.is_some() {
             return Ok(Some(Pass::RoleBits));
         }
@@ -353,6 +385,7 @@ impl Store {
     }
 
     pub async fn close(&self) {
+        self.read_pool.close().await;
         self.pool.close().await;
     }
 
@@ -621,78 +654,134 @@ impl Store {
     }
 
     async fn classify_pending(&self) -> anyhow::Result<()> {
-        let pending: Vec<(String, String)> = sqlx::query_as(CLASSIFY_PENDING)
-            .bind(classify::STAMP)
-            .fetch_all(&self.pool)
-            .await?;
-        if pending.is_empty() {
-            return Ok(());
-        }
-        let mut tx = self.pool.begin().await?;
-        for (id, job) in pending {
-            let (role, role_bits) = role_of(&mut tx, &serde_json::from_str(&job)?).await?;
-            sqlx::query(
-                "UPDATE canonical_jobs SET role = ?, role_bits = ?, role_stamp = ? WHERE id = ?",
-            )
-            .bind(role)
-            .bind(role_bits)
-            .bind(classify::STAMP)
-            .bind(id)
-            .execute(&mut *tx)
-            .await?;
-        }
-        tx.commit().await?;
-        Ok(())
-    }
-
-    async fn role_bits_pending(&self) -> anyhow::Result<()> {
-        let pending: Vec<(String, String)> = sqlx::query_as(ROLE_BITS_PENDING)
-            .fetch_all(&self.pool)
-            .await?;
-        if pending.is_empty() {
-            return Ok(());
-        }
-        let mut tx = self.pool.begin().await?;
-        for (id, role) in pending {
-            let role: JobRole = serde_json::from_str(&role)?;
-            sqlx::query("UPDATE canonical_jobs SET role_bits = ? WHERE id = ?")
-                .bind(role.bits())
+        const CHUNK: i64 = 2000;
+        loop {
+            let pending: Vec<(String, String)> = sqlx::query_as(CLASSIFY_PENDING)
+                .bind(classify::STAMP)
+                .bind(CHUNK)
+                .fetch_all(&self.pool)
+                .await?;
+            if pending.is_empty() {
+                return Ok(());
+            }
+            let parsed: Vec<(String, NewJob, String)> = pending
+                .into_iter()
+                .map(|(id, job)| {
+                    let parsed: NewJob = serde_json::from_str(&job)?;
+                    let key = classify::answer_key(&parsed);
+                    Ok((id, parsed, key))
+                })
+                .collect::<anyhow::Result<_>>()?;
+            let mut keys: Vec<&str> = parsed.iter().map(|(_, _, k)| k.as_str()).collect();
+            keys.sort_unstable();
+            keys.dedup();
+            let answers: HashMap<String, classify::RoleAnswer> =
+                sqlx::query_as::<_, (String, String)>(ROLE_ANSWERS_BY_KEYS)
+                    .bind(serde_json::to_string(&keys)?)
+                    .fetch_all(&self.pool)
+                    .await?
+                    .into_iter()
+                    .map(|(k, a)| Ok((k, serde_json::from_str(&a)?)))
+                    .collect::<anyhow::Result<_>>()?;
+            let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+            let per = parsed.len().div_ceil(threads);
+            let roles: Vec<(Option<String>, i64)> = std::thread::scope(|scope| {
+                let answers = &answers;
+                let handles: Vec<_> = parsed
+                    .chunks(per)
+                    .map(|chunk| {
+                        scope.spawn(move || {
+                            chunk
+                                .iter()
+                                .map(|(_, job, key)| {
+                                    role_cols(classify::classify_with(job, answers.get(key)))
+                                })
+                                .collect::<anyhow::Result<Vec<_>>>()
+                        })
+                    })
+                    .collect();
+                handles
+                    .into_iter()
+                    .map(|h| h.join().expect("classifying panicked"))
+                    .collect::<anyhow::Result<Vec<Vec<_>>>>()
+            })?
+            .into_iter()
+            .flatten()
+            .collect();
+            let mut tx = self.pool.begin().await?;
+            for ((id, _, _), (role, role_bits)) in parsed.iter().zip(roles) {
+                sqlx::query(
+                    "UPDATE canonical_jobs SET role = ?, role_bits = ?, role_stamp = ? WHERE id = ?",
+                )
+                .bind(role)
+                .bind(role_bits)
+                .bind(classify::STAMP)
                 .bind(id)
                 .execute(&mut *tx)
                 .await?;
+            }
+            tx.commit().await?;
         }
-        tx.commit().await?;
-        Ok(())
+    }
+
+    async fn role_bits_pending(&self) -> anyhow::Result<()> {
+        const CHUNK: i64 = 4000;
+        loop {
+            let pending: Vec<(String, String)> = sqlx::query_as(ROLE_BITS_PENDING)
+                .bind(CHUNK)
+                .fetch_all(&self.pool)
+                .await?;
+            if pending.is_empty() {
+                return Ok(());
+            }
+            let mut tx = self.pool.begin().await?;
+            for (id, role) in pending {
+                let role: JobRole = serde_json::from_str(&role)?;
+                sqlx::query("UPDATE canonical_jobs SET role_bits = ? WHERE id = ?")
+                    .bind(role.bits())
+                    .bind(id)
+                    .execute(&mut *tx)
+                    .await?;
+            }
+            tx.commit().await?;
+        }
     }
 
     /// Rebuild every canonical job a migration left with an empty hash (0005
     /// assembles its JSON from the old columns), keeping its `last_seen`.
     async fn rebuild_pending(&self) -> anyhow::Result<()> {
-        let pending: Vec<(String, String)> = sqlx::query_as(REBUILD_PENDING)
-            .fetch_all(&self.pool)
+        const CHUNK: i64 = 2000;
+        loop {
+            let pending: Vec<(String, String)> = sqlx::query_as(REBUILD_PENDING)
+                .bind(CHUNK)
+                .fetch_all(&self.pool)
+                .await?;
+            if pending.is_empty() {
+                return Ok(());
+            }
+            let ids: Vec<&str> = pending.iter().map(|(id, _)| id.as_str()).collect();
+            let mut tx = self.pool.begin().await?;
+            for (id, last_seen) in &pending {
+                rebuild_canonical(&mut tx, id, last_seen).await?;
+            }
+            // A job with no usable listing JSON (pre-0002 rows) keeps the assembled
+            // JSON; hash it so it isn't revisited on every open.
+            let left: Vec<(String, String, String)> = sqlx::query_as(
+                "SELECT id, status, job FROM canonical_jobs
+                 WHERE id IN (SELECT value FROM json_each(?1)) AND content_hash = ''",
+            )
+            .bind(serde_json::to_string(&ids)?)
+            .fetch_all(&mut *tx)
             .await?;
-        if pending.is_empty() {
-            return Ok(());
+            for (id, status, job) in left {
+                sqlx::query("UPDATE canonical_jobs SET content_hash = ? WHERE id = ?")
+                    .bind(content_hash(&[&status, &job]))
+                    .bind(id)
+                    .execute(&mut *tx)
+                    .await?;
+            }
+            tx.commit().await?;
         }
-        let mut tx = self.pool.begin().await?;
-        for (id, last_seen) in &pending {
-            rebuild_canonical(&mut tx, id, last_seen).await?;
-        }
-        // A job with no usable listing JSON (pre-0002 rows) keeps the assembled
-        // JSON; hash it so it isn't revisited on every open.
-        let left: Vec<(String, String, String)> =
-            sqlx::query_as("SELECT id, status, job FROM canonical_jobs WHERE content_hash = ''")
-                .fetch_all(&mut *tx)
-                .await?;
-        for (id, status, job) in left {
-            sqlx::query("UPDATE canonical_jobs SET content_hash = ? WHERE id = ?")
-                .bind(content_hash(&[&status, &job]))
-                .bind(id)
-                .execute(&mut *tx)
-                .await?;
-        }
-        tx.commit().await?;
-        Ok(())
     }
 
     pub async fn ingest(&self, batch: Batch) -> anyhow::Result<IngestStats> {
@@ -905,16 +994,51 @@ impl Store {
         &self,
         source_id: &str,
     ) -> anyhow::Result<HashMap<String, serde_json::Value>> {
-        let rows: Vec<(String, String)> = sqlx::query_as(
-            "SELECT source_job_id, raw_data FROM source_jobs WHERE source_id = ? AND status = 'live'",
-        )
-        .bind(source_id)
-        .fetch_all(&self.pool)
-        .await?;
-        Ok(rows
-            .into_iter()
-            .filter_map(|(id, raw)| Some((id, serde_json::from_str(&raw).ok()?)))
-            .collect())
+        const PAGE: i64 = 500;
+        let mut out = HashMap::new();
+        let mut cursor = String::new();
+        loop {
+            let rows: Vec<(String, String)> = sqlx::query_as(LIVE_RAW_PAGE)
+                .bind(source_id)
+                .bind(&cursor)
+                .bind(PAGE)
+                .fetch_all(&self.read_pool)
+                .await?;
+            let done = (rows.len() as i64) < PAGE;
+            if let Some((last_id, _)) = rows.last() {
+                cursor = last_id.clone();
+            }
+            for (id, raw) in rows {
+                if let Ok(parsed) = serde_json::from_str(&raw) {
+                    out.insert(id, parsed);
+                }
+            }
+            if done {
+                return Ok(out);
+            }
+        }
+    }
+
+    pub async fn live_raw_ids(
+        &self,
+        source_id: &str,
+        ids: &[String],
+    ) -> anyhow::Result<HashMap<String, serde_json::Value>> {
+        const CHUNK: usize = 500;
+        let mut out = HashMap::new();
+        for chunk in ids.chunks(CHUNK) {
+            let rows: Vec<(String, String)> = sqlx::query_as(LIVE_RAW_BY_IDS)
+                .bind(source_id)
+                .bind(serde_json::to_string(chunk)?)
+                .fetch_all(&self.read_pool)
+                .await?;
+            for (id, raw) in rows {
+                if let Ok(parsed) = serde_json::from_str(&raw) {
+                    out.insert(id, parsed);
+                }
+            }
+        }
+        Ok(out)
     }
 
     pub async fn record_failure(&self, source_id: &str, error: &str) -> anyhow::Result<()> {
@@ -1098,40 +1222,61 @@ impl Store {
         limit: usize,
         escalate_below: Option<f64>,
     ) -> anyhow::Result<RoleQuestions> {
-        let rows = self.active_job_rows().await?;
-        let stored: HashMap<String, (String, String)> =
-            sqlx::query_as::<_, (String, String, String)>(
-                "SELECT key, model, answer FROM role_answers",
-            )
-            .fetch_all(&self.pool)
-            .await?
-            .into_iter()
-            .map(|(k, m, a)| (k, (m, a)))
-            .collect();
+        const CHUNK: usize = 2000;
+        let ids = self.active_job_ids().await?;
         let threshold = escalate_below.filter(|&t| t < 1.0);
         let mut seen = BTreeSet::new();
         let mut questions = RoleQuestions::default();
-        for job in rows {
+        for chunk in ids.chunks(CHUNK) {
             if questions.ask.len() == limit {
                 break;
             }
-            let job: NewJob = serde_json::from_str(&job)?;
-            let key = classify::answer_key(&job);
-            if !seen.insert(key.clone()) {
-                continue;
+            let by_id: HashMap<String, String> = sqlx::query_as(ACTIVE_JOBS_BY_IDS)
+                .bind(serde_json::to_string(chunk)?)
+                .fetch_all(&self.pool)
+                .await?
+                .into_iter()
+                .collect();
+            let mut parsed = Vec::with_capacity(by_id.len());
+            for id in chunk {
+                let Some(job) = by_id.get(id) else {
+                    continue;
+                };
+                let job: NewJob = serde_json::from_str(job)?;
+                let key = classify::answer_key(&job);
+                parsed.push((key, job));
             }
-            match (stored.get(&key), threshold) {
-                (Some((m, _)), _) if m == model => continue,
-                (Some((m, answer)), Some(t)) if m.starts_with(role_model::LOCAL_PREFIX) => {
-                    let a: classify::RoleAnswer = serde_json::from_str(answer)?;
-                    if a.confidence >= t {
-                        questions.local_kept += 1;
-                        continue;
-                    }
+            let mut keys: Vec<&str> = parsed.iter().map(|(k, _)| k.as_str()).collect();
+            keys.sort_unstable();
+            keys.dedup();
+            let stored: HashMap<String, (String, String)> =
+                sqlx::query_as::<_, (String, String, String)>(ROLE_ANSWER_MODELS_BY_KEYS)
+                    .bind(serde_json::to_string(&keys)?)
+                    .fetch_all(&self.pool)
+                    .await?
+                    .into_iter()
+                    .map(|(k, m, a)| (k, (m, a)))
+                    .collect();
+            for (key, job) in parsed {
+                if questions.ask.len() == limit {
+                    break;
                 }
-                _ => {}
+                if !seen.insert(key.clone()) {
+                    continue;
+                }
+                match (stored.get(&key), threshold) {
+                    (Some((m, _)), _) if m == model => continue,
+                    (Some((m, answer)), Some(t)) if m.starts_with(role_model::LOCAL_PREFIX) => {
+                        let a: classify::RoleAnswer = serde_json::from_str(answer)?;
+                        if a.confidence >= t {
+                            questions.local_kept += 1;
+                            continue;
+                        }
+                    }
+                    _ => {}
+                }
+                questions.ask.push((key, classify::model_state(&job)));
             }
-            questions.ask.push((key, classify::model_state(&job)));
         }
         Ok(questions)
     }
@@ -1141,34 +1286,64 @@ impl Store {
         model: &LocalRoleModel,
         limit: usize,
     ) -> anyhow::Result<LocalEnrichReport> {
-        let rows = self.active_job_rows().await?;
-        let stored: HashMap<String, String> =
-            sqlx::query_as::<_, (String, String)>("SELECT key, model FROM role_answers")
+        const CHUNK: usize = 2000;
+        let ids = self.active_job_ids().await?;
+        let mut seen = BTreeSet::new();
+        let mut asked = 0usize;
+        let mut answered = 0usize;
+        for chunk in ids.chunks(CHUNK) {
+            if asked == limit {
+                break;
+            }
+            let by_id: HashMap<String, String> = sqlx::query_as(ACTIVE_JOBS_BY_IDS)
+                .bind(serde_json::to_string(chunk)?)
                 .fetch_all(&self.pool)
                 .await?
                 .into_iter()
                 .collect();
-        let mut seen = BTreeSet::new();
-        let mut todo: Vec<(String, NewJob)> = Vec::new();
-        for job in rows {
-            if todo.len() == limit {
-                break;
+            let mut parsed = Vec::with_capacity(by_id.len());
+            for id in chunk {
+                let Some(job) = by_id.get(id) else {
+                    continue;
+                };
+                let job: NewJob = serde_json::from_str(job)?;
+                let key = classify::answer_key(&job);
+                parsed.push((key, job));
             }
-            let job: NewJob = serde_json::from_str(&job)?;
-            let key = classify::answer_key(&job);
-            let settled = stored
-                .get(&key)
-                .is_some_and(|m| !m.starts_with(role_model::LOCAL_PREFIX) || m == model.model_id());
-            if !settled && seen.insert(key.clone()) {
-                todo.push((key, job));
+            let mut keys: Vec<&str> = parsed.iter().map(|(k, _)| k.as_str()).collect();
+            keys.sort_unstable();
+            keys.dedup();
+            let stored: HashMap<String, String> =
+                sqlx::query_as::<_, (String, String, String)>(ROLE_ANSWER_MODELS_BY_KEYS)
+                    .bind(serde_json::to_string(&keys)?)
+                    .fetch_all(&self.pool)
+                    .await?
+                    .into_iter()
+                    .map(|(k, m, _)| (k, m))
+                    .collect();
+            let mut todo: Vec<(String, NewJob)> = Vec::new();
+            for (key, job) in parsed {
+                if asked + todo.len() == limit {
+                    break;
+                }
+                let settled = stored.get(&key).is_some_and(|m| {
+                    !m.starts_with(role_model::LOCAL_PREFIX) || m == model.model_id()
+                });
+                if !settled && seen.insert(key.clone()) {
+                    todo.push((key, job));
+                }
+            }
+            if !todo.is_empty() {
+                let batch = predict_all(model, &todo);
+                self.save_role_answers(&batch).await?;
+                asked += todo.len();
+                answered += batch.len();
             }
         }
-        let answers = predict_all(model, &todo);
-        self.save_role_answers(&answers).await?;
         let mut report = LocalEnrichReport {
             model: model.model_id().to_string(),
-            asked: todo.len() as u32,
-            answered: answers.len() as u32,
+            asked: asked as u32,
+            answered: answered as u32,
             reclassified: 0,
         };
         if report.answered > 0 {
@@ -1177,9 +1352,9 @@ impl Store {
         Ok(report)
     }
 
-    async fn active_job_rows(&self) -> anyhow::Result<Vec<String>> {
+    async fn active_job_ids(&self) -> anyhow::Result<Vec<String>> {
         Ok(sqlx::query_scalar(
-            "SELECT job FROM canonical_jobs WHERE status = 'active' ORDER BY first_seen DESC, id",
+            "SELECT id FROM canonical_jobs WHERE status = 'active' ORDER BY first_seen DESC, id",
         )
         .fetch_all(&self.pool)
         .await?)
@@ -1210,35 +1385,62 @@ impl Store {
     }
 
     pub async fn reclassify_active_roles(&self) -> anyhow::Result<u32> {
-        let mut tx = self.pool.begin().await?;
-        let cached: HashMap<String, classify::RoleAnswer> =
-            sqlx::query_as::<_, (String, String)>("SELECT key, answer FROM role_answers")
-                .fetch_all(&mut *tx)
-                .await?
+        const CHUNK: i64 = 2000;
+        let mut changed = 0u32;
+        let mut last_rowid = 0i64;
+        loop {
+            let rows: Vec<(i64, String, String, Option<String>)> = sqlx::query_as(
+                "SELECT rowid, id, job, role FROM canonical_jobs
+                 WHERE rowid > ?1 AND status = 'active' ORDER BY rowid LIMIT ?2",
+            )
+            .bind(last_rowid)
+            .bind(CHUNK)
+            .fetch_all(&self.pool)
+            .await?;
+            if rows.is_empty() {
+                return Ok(changed);
+            }
+            last_rowid = rows.last().expect("non-empty chunk").0;
+            let parsed: Vec<(String, NewJob, String, Option<String>)> = rows
                 .into_iter()
-                .map(|(k, a)| Ok((k, serde_json::from_str(&a)?)))
+                .map(|(_, id, job, old)| {
+                    let parsed: NewJob = serde_json::from_str(&job)?;
+                    let key = classify::answer_key(&parsed);
+                    Ok((id, parsed, key, old))
+                })
                 .collect::<anyhow::Result<_>>()?;
-        let jobs: Vec<(String, String, Option<String>)> =
-            sqlx::query_as("SELECT id, job, role FROM canonical_jobs WHERE status = 'active'")
-                .fetch_all(&mut *tx)
-                .await?;
-        let mut changed = 0;
-        for (id, job, old) in jobs {
-            let parsed: NewJob = serde_json::from_str(&job)?;
-            let key = classify::answer_key(&parsed);
-            let (role, role_bits) = role_cols(classify::classify_with(&parsed, cached.get(&key)))?;
-            if role != old {
-                sqlx::query("UPDATE canonical_jobs SET role = ?, role_bits = ? WHERE id = ?")
-                    .bind(&role)
-                    .bind(role_bits)
-                    .bind(&id)
-                    .execute(&mut *tx)
-                    .await?;
-                changed += 1;
+            let mut keys: Vec<&str> = parsed.iter().map(|(_, _, k, _)| k.as_str()).collect();
+            keys.sort_unstable();
+            keys.dedup();
+            let cached: HashMap<String, classify::RoleAnswer> =
+                sqlx::query_as::<_, (String, String)>(ROLE_ANSWERS_BY_KEYS)
+                    .bind(serde_json::to_string(&keys)?)
+                    .fetch_all(&self.pool)
+                    .await?
+                    .into_iter()
+                    .map(|(k, a)| Ok((k, serde_json::from_str(&a)?)))
+                    .collect::<anyhow::Result<_>>()?;
+            let mut updates = Vec::new();
+            for (id, job, key, old) in parsed {
+                let (role, role_bits) = role_cols(classify::classify_with(&job, cached.get(&key)))?;
+                if role != old {
+                    updates.push((id, role, role_bits));
+                }
+            }
+            if !updates.is_empty() {
+                let mut tx = self.pool.begin().await?;
+                for (id, role, role_bits) in updates {
+                    sqlx::query("UPDATE canonical_jobs SET role = ?, role_bits = ? WHERE id = ?")
+                        .bind(&role)
+                        .bind(role_bits)
+                        .bind(&id)
+                        .execute(&mut *tx)
+                        .await?;
+                    changed += 1;
+                }
+                tx.commit().await?;
             }
         }
-        tx.commit().await?;
-        Ok(changed)
     }
 
     pub async fn put_role_answers(
@@ -2277,6 +2479,26 @@ mod plans {
             (CLASSIFY_PENDING, "canonical_jobs_role_stamp"),
             (REBUILD_PENDING, "canonical_jobs_unbuilt"),
             (ROLE_BITS_PENDING, "canonical_jobs_role_bits_unbuilt"),
+            (
+                ROLE_ANSWERS_BY_KEYS,
+                "sqlite_autoindex_role_answers_1 (key=?)",
+            ),
+            (
+                ROLE_ANSWER_MODELS_BY_KEYS,
+                "sqlite_autoindex_role_answers_1 (key=?)",
+            ),
+            (
+                LIVE_RAW_BY_IDS,
+                "sqlite_autoindex_source_jobs_1 (source_id=? AND source_job_id=?)",
+            ),
+            (
+                LIVE_RAW_PAGE,
+                "sqlite_autoindex_source_jobs_1 (source_id=? AND source_job_id>?)",
+            ),
+            (
+                ACTIVE_JOBS_BY_IDS,
+                "sqlite_autoindex_canonical_jobs_1 (id=?)",
+            ),
             (SCOPE_COUNTS, "COVERING INDEX canonical_jobs_listing"),
             (LAST_RUNS, "COVERING INDEX ingestion_runs_source"),
             (JOB_STATUS, "sqlite_autoindex_canonical_jobs_1 (id=?)"),

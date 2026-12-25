@@ -4,6 +4,7 @@ use std::sync::Arc;
 use chrono::DateTime;
 use loker_core::model::{Eligibility, NewJob, Workplace};
 use loker_core::normalize::{eligibility_from_text, employment_type};
+use loker_core::store::Store;
 use serde::Deserialize;
 use serde_json::Value;
 use tokio::sync::Semaphore;
@@ -27,7 +28,8 @@ const SAME_POSTING: [&str; 6] = [
 pub async fn fetch(
     client: &HttpClient,
     company: &str,
-    stored: Option<HashMap<String, Value>>,
+    source_id: &str,
+    store: Option<&Store>,
 ) -> anyhow::Result<Vec<Value>> {
     let company = crate::segment(company);
     let mut listed = Vec::new();
@@ -39,19 +41,27 @@ pub async fn fetch(
                 page * PAGE
             ),
         );
-        let body = get_json(client, &url).await?;
-        let batch = body
-            .get("content")
-            .and_then(Value::as_array)
-            .ok_or_else(|| anyhow::anyhow!("expected a `content` array of postings"))?;
+        let mut body = get_json(client, &url).await?;
+        let Some(Value::Array(batch)) = body.get_mut("content").map(Value::take) else {
+            anyhow::bail!("expected a `content` array of postings");
+        };
         let done = batch.len() < PAGE;
         listed.extend(
             batch
-                .iter()
-                .filter(|p| p.get("visibility").and_then(Value::as_str) != Some("INTERNAL"))
-                .cloned(),
+                .into_iter()
+                .filter(|p| p.get("visibility").and_then(Value::as_str) != Some("INTERNAL")),
         );
         if done {
+            let stored = match store {
+                Some(store) => {
+                    let ids: Vec<String> = listed
+                        .iter()
+                        .filter_map(|p| p.get("id").and_then(Value::as_str).map(String::from))
+                        .collect();
+                    Some(store.live_raw_ids(source_id, &ids).await?)
+                }
+                None => None,
+            };
             return details(client, &company, listed, stored).await;
         }
     }
@@ -71,7 +81,7 @@ async fn details(
         Some(_) => listed,
         None => listed.into_iter().take(DETAILS_WITHOUT_STORE).collect(),
     };
-    let stored = stored.unwrap_or_default();
+    let mut stored = stored.unwrap_or_default();
     let mut out: Vec<Option<Value>> = vec![None; listed.len()];
     let slots = Arc::new(Semaphore::new(DETAILS_IN_FLIGHT));
     let mut tasks = JoinSet::new();
@@ -79,8 +89,8 @@ async fn details(
         let Some(id) = posting.get("id").and_then(Value::as_str).map(String::from) else {
             continue;
         };
-        if let Some(kept) = stored.get(&id).filter(|s| unchanged(&posting, s)) {
-            out[i] = Some(kept.clone());
+        if stored.get(&id).is_some_and(|s| unchanged(&posting, s)) {
+            out[i] = stored.remove(&id);
             continue;
         }
         let client = client.clone();
@@ -94,6 +104,7 @@ async fn details(
             (i, get_json_unless_missing(&client, &url).await)
         });
     }
+    drop(stored);
     while let Some(done) = tasks.join_next().await {
         let (i, detail) = done?;
         out[i] = detail?.filter(|d| d.get("active").and_then(Value::as_bool) != Some(false));

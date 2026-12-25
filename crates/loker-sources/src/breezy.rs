@@ -6,6 +6,7 @@ use loker_core::eligibility_text;
 use loker_core::model::{Eligibility, Elsewhere, NewJob, Workplace};
 use loker_core::normalize::{eligibility_from_text, employment_type};
 use loker_core::pay_text::pay_from_text;
+use loker_core::store::Store;
 use serde::Deserialize;
 use serde_json::Value;
 use tokio::sync::Semaphore;
@@ -29,14 +30,24 @@ const SAME_POSTING: [&str; 7] = [
 pub async fn fetch(
     client: &HttpClient,
     board: &str,
-    stored: Option<HashMap<String, Value>>,
+    source_id: &str,
+    store: Option<&Store>,
 ) -> anyhow::Result<Vec<Value>> {
     let host = format!("{}.breezy.hr", board.to_lowercase());
     let body = get_json(client, &crate::host_url(&host, "/json")).await?;
-    let listed = body
-        .as_array()
-        .ok_or_else(|| anyhow::anyhow!("expected a JSON array of positions"))?
-        .clone();
+    let Value::Array(listed) = body else {
+        anyhow::bail!("expected a JSON array of positions");
+    };
+    let stored = match store {
+        Some(store) => {
+            let ids: Vec<String> = listed
+                .iter()
+                .filter_map(|p| p.get("id").and_then(Value::as_str).map(String::from))
+                .collect();
+            Some(store.live_raw_ids(source_id, &ids).await?)
+        }
+        None => None,
+    };
     details(client, &host, listed, stored).await
 }
 
@@ -50,7 +61,7 @@ async fn details(
         Some(_) => usize::MAX,
         None => DETAILS_WITHOUT_STORE,
     };
-    let stored = stored.unwrap_or_default();
+    let mut stored = stored.unwrap_or_default();
     let mut out: Vec<Option<Value>> = listed.into_iter().map(Some).collect();
     let slots = Arc::new(Semaphore::new(DETAILS_IN_FLIGHT));
     let mut tasks = JoinSet::new();
@@ -63,8 +74,8 @@ async fn details(
         let Some(id) = posting.get("id").and_then(Value::as_str) else {
             continue;
         };
-        if let Some(kept) = stored.get(id).filter(|s| unchanged(posting, s)) {
-            *slot = Some(kept.clone());
+        if stored.get(id).is_some_and(|s| unchanged(posting, s)) {
+            *slot = stored.remove(id);
             continue;
         }
         if fetched >= fetch_cap {
@@ -80,6 +91,7 @@ async fn details(
             (i, get_text(&client, &url).await)
         });
     }
+    drop(stored);
 
     while let Some(done) = tasks.join_next().await {
         let (i, html) = done?;

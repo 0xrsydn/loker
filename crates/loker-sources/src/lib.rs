@@ -340,21 +340,11 @@ impl Source {
             Source::Glints => glints::fetch(client, pages, store).await,
             Source::Greenhouse(b) => greenhouse::fetch(client, b).await,
             Source::Ashby(b) => ashby::fetch(client, b).await,
-            Source::Breezy(b) => {
-                let stored = match store {
-                    Some(s) => Some(s.live_raw(&self.id()).await?),
-                    None => None,
-                };
-                breezy::fetch(client, b, stored).await
-            }
+            Source::Breezy(b) => breezy::fetch(client, b, &self.id(), store).await,
             Source::Lever(b) => lever::fetch(client, b).await,
             Source::Recruitee(b) => recruitee::fetch(client, b).await,
             Source::SmartRecruiters(b) => {
-                let stored = match store {
-                    Some(s) => Some(s.live_raw(&self.id()).await?),
-                    None => None,
-                };
-                smartrecruiters::fetch(client, b, stored).await
+                smartrecruiters::fetch(client, b, &self.id(), store).await
             }
             Source::WorkableBoard(b) => workable_board::fetch(client, b).await,
         }
