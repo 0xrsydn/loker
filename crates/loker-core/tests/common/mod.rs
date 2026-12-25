@@ -86,6 +86,7 @@ pub async fn ingest_at(
     s.ingest(Batch {
         source: meta(source),
         jobs: jobs.to_vec(),
+        raw_json: Vec::new(),
         skipped: 0,
         complete_ids,
         now,
@@ -104,6 +105,7 @@ pub async fn ingest_logos(
     s.ingest(Batch {
         source: meta(source),
         jobs: jobs.to_vec(),
+        raw_json: Vec::new(),
         skipped: 0,
         complete_ids: None,
         now: t0(),

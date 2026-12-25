@@ -3,24 +3,41 @@ use loker_core::model::{Eligibility, NewJob, Workplace};
 use loker_core::normalize::{eligibility_from_text, employment_type, pay};
 use serde::Deserialize;
 use serde_json::Value;
+use serde_json::value::RawValue;
 
-use crate::{HttpClient, get_json, html_to_md};
+use crate::{HttpClient, get_text, html_to_md};
 
-pub async fn fetch(client: &HttpClient, board: &str) -> anyhow::Result<Vec<Value>> {
+#[derive(Deserialize)]
+struct Envelope {
+    offers: Option<Vec<Box<RawValue>>>,
+}
+
+#[derive(Deserialize)]
+struct OfferStatus {
+    status: Option<String>,
+}
+
+pub(crate) async fn fetch_raw(
+    client: &HttpClient,
+    board: &str,
+) -> anyhow::Result<Vec<Box<RawValue>>> {
+    use anyhow::Context;
     let host = format!("{}.recruitee.com", board.to_lowercase());
-    let body = get_json(client, &crate::host_url(&host, "/api/offers/")).await?;
-    let offers = body
-        .get("offers")
-        .and_then(Value::as_array)
+    let url = crate::host_url(&host, "/api/offers/");
+    let body = get_text(client, &url).await?;
+    let env: Envelope =
+        serde_json::from_str(&body).with_context(|| format!("GET {url}: not JSON"))?;
+    let offers = env
+        .offers
         .ok_or_else(|| anyhow::anyhow!("expected an `offers` array"))?;
     Ok(offers
-        .iter()
+        .into_iter()
         .filter(|o| {
-            o.get("status")
-                .and_then(Value::as_str)
+            serde_json::from_str::<OfferStatus>(o.get())
+                .ok()
+                .and_then(|s| s.status)
                 .is_none_or(|s| s == "published")
         })
-        .cloned()
         .collect())
 }
 

@@ -3,8 +3,9 @@ use loker_core::model::{Eligibility, NewJob, Workplace};
 use loker_core::normalize::{eligibility_from_text, employment_type};
 use serde::Deserialize;
 use serde_json::Value;
+use serde_json::value::{RawValue, to_raw_value};
 
-use crate::{HttpClient, get_json, html_to_md};
+use crate::{HttpClient, get_text, html_to_md};
 
 const COMPANY_NAME_FIELD: &str = "company_name";
 const WORKPLACE_FIELD: &str = "workplace";
@@ -12,7 +13,24 @@ const HYBRID: &str = "hybrid";
 const LIST_PAGES_AT_MOST: usize = 200;
 const LIST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
-pub async fn fetch(client: &HttpClient, account: &str) -> anyhow::Result<Vec<Value>> {
+#[derive(Deserialize)]
+struct Envelope {
+    name: Option<String>,
+    jobs: Option<Vec<Box<RawValue>>>,
+}
+
+#[derive(Deserialize)]
+struct JobStub {
+    shortcode: Option<String>,
+    #[serde(default)]
+    telecommuting: bool,
+}
+
+pub(crate) async fn fetch_raw(
+    client: &HttpClient,
+    account: &str,
+) -> anyhow::Result<Vec<Box<RawValue>>> {
+    use anyhow::Context;
     let url = crate::url(
         "https://apply.workable.com",
         &format!(
@@ -20,37 +38,84 @@ pub async fn fetch(client: &HttpClient, account: &str) -> anyhow::Result<Vec<Val
             crate::segment(&account.to_lowercase())
         ),
     );
-    let mut body = get_json(client, &url).await?;
-    let company = body
-        .get("name")
-        .and_then(Value::as_str)
+    let body = get_text(client, &url).await?;
+    let env: Envelope =
+        serde_json::from_str(&body).with_context(|| format!("GET {url}: not JSON"))?;
+    drop(body);
+    let company = env
+        .name
+        .as_deref()
         .map(str::trim)
         .filter(|n| !n.is_empty())
         .map(str::to_string);
-    let mut jobs = match body.get_mut("jobs").map(Value::take) {
-        Some(Value::Array(jobs)) => jobs,
-        _ => anyhow::bail!("expected a `jobs` array"),
-    };
-    if let Some(company) = company {
-        for job in jobs.iter_mut().filter_map(Value::as_object_mut) {
-            job.insert(COMPANY_NAME_FIELD.into(), Value::String(company.clone()));
+    let raw_jobs = env
+        .jobs
+        .ok_or_else(|| anyhow::anyhow!("expected a `jobs` array"))?;
+    let mut seen_codes = std::collections::HashSet::with_capacity(raw_jobs.len());
+    let mut has_dups = false;
+    let mut any_in_person = false;
+    for raw in &raw_jobs {
+        if let Ok(stub) = serde_json::from_str::<JobStub>(raw.get()) {
+            if !stub.telecommuting {
+                any_in_person = true;
+            }
+            if let Some(code) = stub.shortcode
+                && !seen_codes.insert(code)
+            {
+                has_dups = true;
+            }
+        } else {
+            any_in_person = true;
+            has_dups = true;
         }
     }
-    let mut jobs = one_per_shortcode(jobs);
-    let in_person = |job: &Value| job.get("telecommuting").and_then(Value::as_bool) != Some(true);
-    if jobs.iter().any(in_person) {
-        let hybrid = hybrid_shortcodes(client, account).await?;
-        for job in jobs.iter_mut().filter(|j| in_person(j)) {
-            let listed = job
+    drop(seen_codes);
+    let hybrid = if any_in_person {
+        hybrid_shortcodes(client, account).await?
+    } else {
+        std::collections::HashSet::new()
+    };
+    let stamp = |job: &mut Value| {
+        let Some(fields) = job.as_object_mut() else {
+            return;
+        };
+        if let Some(company) = &company {
+            fields.insert(COMPANY_NAME_FIELD.into(), Value::String(company.clone()));
+        }
+        let in_person = fields.get("telecommuting").and_then(Value::as_bool) != Some(true);
+        if in_person
+            && fields
                 .get("shortcode")
                 .and_then(Value::as_str)
-                .is_some_and(|code| hybrid.contains(code));
-            if let (true, Some(fields)) = (listed, job.as_object_mut()) {
-                fields.insert(WORKPLACE_FIELD.into(), Value::String(HYBRID.into()));
+                .is_some_and(|code| hybrid.contains(code))
+        {
+            fields.insert(WORKPLACE_FIELD.into(), Value::String(HYBRID.into()));
+        }
+    };
+    if !has_dups {
+        let mut out = Vec::with_capacity(raw_jobs.len());
+        for raw in raw_jobs {
+            if company.is_none() && hybrid.is_empty() {
+                out.push(raw);
+            } else {
+                let mut v: Value = serde_json::from_str(raw.get())?;
+                stamp(&mut v);
+                out.push(to_raw_value(&v)?);
             }
         }
+        return Ok(out);
     }
-    Ok(jobs)
+    let mut parsed = Vec::with_capacity(raw_jobs.len());
+    for raw in raw_jobs {
+        parsed.push(serde_json::from_str::<Value>(raw.get())?);
+    }
+    let merged = one_per_shortcode(parsed);
+    let mut out = Vec::with_capacity(merged.len());
+    for mut v in merged {
+        stamp(&mut v);
+        out.push(to_raw_value(&v)?);
+    }
+    Ok(out)
 }
 
 async fn hybrid_shortcodes(

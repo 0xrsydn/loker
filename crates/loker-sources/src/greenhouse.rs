@@ -3,20 +3,29 @@ use loker_core::model::{Eligibility, Elsewhere, NewJob, Workplace};
 use loker_core::normalize::{decode_entities, eligibility_from_text};
 use serde::Deserialize;
 use serde_json::Value;
+use serde_json::value::RawValue;
 
-use crate::{HttpClient, get_json, html_to_md};
+use crate::{HttpClient, get_text, html_to_md};
 
-pub async fn fetch(client: &HttpClient, board: &str) -> anyhow::Result<Vec<Value>> {
+#[derive(Deserialize)]
+struct Envelope {
+    #[serde(default)]
+    jobs: Option<Vec<Box<RawValue>>>,
+}
+
+pub(crate) async fn fetch_raw(
+    client: &HttpClient,
+    board: &str,
+) -> anyhow::Result<Vec<Box<RawValue>>> {
+    use anyhow::Context;
     let url = crate::url(
         "https://boards-api.greenhouse.io",
         &format!("/v1/boards/{}/jobs?content=true", crate::segment(board)),
     );
-    let body = get_json(client, &url).await?;
-    Ok(body
-        .get("jobs")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default())
+    let body = get_text(client, &url).await?;
+    let env: Envelope =
+        serde_json::from_str(&body).with_context(|| format!("GET {url}: not JSON"))?;
+    Ok(env.jobs.unwrap_or_default())
 }
 
 #[derive(Deserialize)]

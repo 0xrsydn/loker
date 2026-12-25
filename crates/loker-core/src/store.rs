@@ -244,6 +244,7 @@ impl SearchFilter {
 pub struct Batch {
     pub source: SourceMeta,
     pub jobs: Vec<NewJob>,
+    pub raw_json: Vec<String>,
     pub skipped: u32,
     pub complete_ids: Option<BTreeSet<String>>,
     pub now: DateTime<Utc>,
@@ -788,6 +789,7 @@ impl Store {
         let Batch {
             source,
             jobs,
+            raw_json,
             skipped,
             complete_ids,
             now,
@@ -804,8 +806,10 @@ impl Store {
         let mut touched_keys: BTreeSet<(String, String)> = BTreeSet::new();
         let mut rebuild: BTreeSet<String> = BTreeSet::new();
         let mut changed: Vec<(String, (String, String))> = Vec::new();
+        let mut raw_iter = raw_json.into_iter();
 
         for mut job in jobs {
+            let pre_raw = raw_iter.next();
             job.source_id = source.id.clone();
             if !company_logos {
                 job.company_logo = None;
@@ -878,6 +882,7 @@ impl Store {
                         }
                         touched_keys.insert(old_key);
                     }
+                    let raw_data = pre_raw.unwrap_or_else(|| job.raw.to_string());
                     sqlx::query(
                         "UPDATE source_jobs SET canonical_job_id = ?, source_url = ?, source_kind = ?, job = ?,
                            raw_data = ?, content_hash = ?, company_key = ?, title_key = ?, fetched_at = ?,
@@ -885,7 +890,7 @@ impl Store {
                          WHERE source_id = ? AND source_job_id = ?",
                     )
                     .bind(&cid).bind(&job.source_url).bind(source.kind.as_str()).bind(&json)
-                    .bind(job.raw.to_string()).bind(&hash).bind(&key.0).bind(&key.1).bind(&ts)
+                    .bind(&raw_data).bind(&hash).bind(&key.0).bind(&key.1).bind(&ts)
                     .bind(&expires).bind(&source.id).bind(&job.source_job_id)
                     .execute(&mut *tx)
                     .await?;
@@ -896,13 +901,14 @@ impl Store {
                 }
                 None => {
                     let cid = new_canonical(&mut tx, &job, &ts).await?;
+                    let raw_data = pre_raw.unwrap_or_else(|| job.raw.to_string());
                     sqlx::query(
                         "INSERT INTO source_jobs (source_id, source_job_id, source_url, canonical_job_id, raw_data,
                            fetched_at, source_kind, job, content_hash, company_key, title_key, first_seen, expires_at)
                          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     )
                     .bind(&source.id).bind(&job.source_job_id).bind(&job.source_url).bind(&cid)
-                    .bind(job.raw.to_string()).bind(&ts).bind(source.kind.as_str()).bind(&json)
+                    .bind(&raw_data).bind(&ts).bind(source.kind.as_str()).bind(&json)
                     .bind(&hash).bind(&key.0).bind(&key.1).bind(&ts).bind(&expires)
                     .execute(&mut *tx)
                     .await?;

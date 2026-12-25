@@ -34,7 +34,8 @@ use loker_core::normalize::eligibility_from_text;
 use loker_core::store::{Batch, SourceMeta, Store};
 use percent_encoding::{AsciiSet, CONTROLS, utf8_percent_encode};
 use serde_json::Value;
-use std::collections::{BTreeSet, HashMap};
+use serde_json::value::RawValue;
+use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::{Mutex, Semaphore, SemaphorePermit};
@@ -46,6 +47,8 @@ pub use reqwest::Client as HttpClient;
 
 pub const FETCHES_PER_HOST: usize = 4;
 pub const HOST_START_GAP: Duration = Duration::from_millis(250);
+pub const DEFAULT_MAX_IN_FLIGHT: usize = 16;
+pub const INGEST_MAX_IN_FLIGHT: usize = 8;
 
 pub const SOURCES: &[&str] = &[
     "himalayas",
@@ -307,46 +310,52 @@ impl Source {
         }
     }
 
-    async fn fetch(
+    async fn fetch_raw(
         &self,
         client: &HttpClient,
         p: &IngestParams,
         store: Option<&Store>,
-    ) -> anyhow::Result<Vec<Value>> {
+    ) -> anyhow::Result<Vec<RawItem>> {
         let pages = p.pages.unwrap_or(3).clamp(1, 50);
+        let values = |v: Vec<Value>| v.into_iter().map(RawItem::Value).collect();
+        let json = |v: Vec<Box<RawValue>>| v.into_iter().map(RawItem::Json).collect();
         match self {
-            Source::Himalayas => himalayas::fetch(client, pages, p.country.as_deref()).await,
-            Source::Jobicy => jobicy::fetch(client).await,
-            Source::RemoteOk => remoteok::fetch(client).await,
-            Source::WeWorkRemotely => weworkremotely::fetch(client).await,
-            Source::Workable => workable::fetch(client, pages, p.country.as_deref()).await,
-            Source::Ycombinator => yc::fetch(client, pages).await,
-            Source::LokerId => {
+            Source::Himalayas => Ok(values(
+                himalayas::fetch(client, pages, p.country.as_deref()).await?,
+            )),
+            Source::Jobicy => Ok(values(jobicy::fetch(client).await?)),
+            Source::RemoteOk => Ok(values(remoteok::fetch(client).await?)),
+            Source::WeWorkRemotely => Ok(values(weworkremotely::fetch(client).await?)),
+            Source::Workable => Ok(values(
+                workable::fetch(client, pages, p.country.as_deref()).await?,
+            )),
+            Source::Ycombinator => Ok(values(yc::fetch(client, pages).await?)),
+            Source::LokerId => Ok(values(
                 lokerid::fetch(
                     client,
                     pages,
                     store.is_none().then_some(lokerid::VERIFY_DETAILS),
                 )
-                .await
-            }
-            Source::Dealls => {
+                .await?,
+            )),
+            Source::Dealls => Ok(values(
                 dealls::fetch(
                     client,
                     pages,
                     store.is_none().then_some(dealls::DETAILS_WITHOUT_STORE),
                 )
-                .await
-            }
-            Source::Glints => glints::fetch(client, pages, store).await,
-            Source::Greenhouse(b) => greenhouse::fetch(client, b).await,
-            Source::Ashby(b) => ashby::fetch(client, b).await,
-            Source::Breezy(b) => breezy::fetch(client, b, &self.id(), store).await,
-            Source::Lever(b) => lever::fetch(client, b).await,
-            Source::Recruitee(b) => recruitee::fetch(client, b).await,
-            Source::SmartRecruiters(b) => {
-                smartrecruiters::fetch(client, b, &self.id(), store).await
-            }
-            Source::WorkableBoard(b) => workable_board::fetch(client, b).await,
+                .await?,
+            )),
+            Source::Glints => Ok(values(glints::fetch(client, pages, store).await?)),
+            Source::Greenhouse(b) => Ok(json(greenhouse::fetch_raw(client, b).await?)),
+            Source::Ashby(b) => Ok(json(ashby::fetch_raw(client, b).await?)),
+            Source::Breezy(b) => Ok(values(breezy::fetch(client, b, &self.id(), store).await?)),
+            Source::Lever(b) => Ok(json(lever::fetch_raw(client, b).await?)),
+            Source::Recruitee(b) => Ok(json(recruitee::fetch_raw(client, b).await?)),
+            Source::SmartRecruiters(b) => Ok(values(
+                smartrecruiters::fetch(client, b, &self.id(), store).await?,
+            )),
+            Source::WorkableBoard(b) => Ok(json(workable_board::fetch_raw(client, b).await?)),
         }
     }
 
@@ -418,10 +427,25 @@ pub fn http_client() -> anyhow::Result<HttpClient> {
         .build()?)
 }
 
+enum RawItem {
+    Json(Box<RawValue>),
+    Value(Value),
+}
+
+impl RawItem {
+    fn into_value(self) -> anyhow::Result<Value> {
+        match self {
+            RawItem::Json(raw) => Ok(serde_json::from_str(raw.get())?),
+            RawItem::Value(v) => Ok(v),
+        }
+    }
+}
+
 pub struct Fetched {
     pub source: Source,
     pub raw_count: u32,
     pub jobs: Vec<NewJob>,
+    pub raw_json: Vec<String>,
     pub errors: Vec<String>,
     pub complete_ids: Option<BTreeSet<String>>,
 }
@@ -449,17 +473,39 @@ pub async fn fetch_batch(
             )));
         }
     }
-    let raw = source.fetch(client, p, store).await?;
-    let complete_ids: Option<BTreeSet<String>> = raw
-        .iter()
-        .map(|item| source.complete_id(item))
-        .collect::<Option<Vec<Option<String>>>>()
-        .and_then(|ids| ids.into_iter().collect());
+    let raw = source.fetch_raw(client, p, store).await?;
     let raw_count = raw.len() as u32;
-    let (mut jobs, mut errors) = (Vec::new(), Vec::new());
+    let mut complete_ids = source
+        .complete_id(&Value::Null)
+        .is_some()
+        .then(BTreeSet::new);
+    let mut jobs = Vec::with_capacity(raw.len());
+    let mut raw_json = Vec::with_capacity(raw.len());
+    let mut errors = Vec::new();
     for item in raw {
-        match job_from_raw(&source, item, p.company.as_deref(), p.remote) {
-            Ok(job) => jobs.push(job),
+        let value = match item.into_value() {
+            Ok(v) => v,
+            Err(e) => {
+                complete_ids = None;
+                errors.push(format!("{e:#}"));
+                continue;
+            }
+        };
+        if let Some(ids) = &mut complete_ids {
+            match source.complete_id(&value).flatten() {
+                Some(id) => {
+                    ids.insert(id);
+                }
+                None => complete_ids = None,
+            }
+        }
+        match job_from_raw(&source, value, p.company.as_deref(), p.remote) {
+            Ok(mut job) => {
+                let raw_str = job.raw.to_string();
+                job.raw = Value::Null;
+                jobs.push(job);
+                raw_json.push(raw_str);
+            }
             Err(e) => errors.push(format!("{e:#}")),
         }
     }
@@ -467,6 +513,7 @@ pub async fn fetch_batch(
         source,
         raw_count,
         jobs,
+        raw_json,
         errors,
         complete_ids,
     })
@@ -537,66 +584,149 @@ pub fn job_from_raw(
 struct HostTurns {
     slots: Semaphore,
     next_start: Mutex<Instant>,
+    gap: Duration,
 }
 
 impl HostTurns {
-    fn new() -> Self {
+    fn with_gap(gap: Duration) -> Self {
         Self {
             slots: Semaphore::new(FETCHES_PER_HOST),
             next_start: Mutex::new(Instant::now()),
+            gap,
         }
     }
 
     async fn take(&self) -> Option<SemaphorePermit<'_>> {
         let slot = self.slots.acquire().await.ok();
-        let start = {
-            let mut next = self.next_start.lock().await;
-            let start = (*next).max(Instant::now());
-            *next = start + HOST_START_GAP;
-            start
-        };
-        tokio::time::sleep_until(start).await;
+        if !self.gap.is_zero() {
+            let start = {
+                let mut next = self.next_start.lock().await;
+                let start = (*next).max(Instant::now());
+                *next = start + self.gap;
+                start
+            };
+            tokio::time::sleep_until(start).await;
+        }
         slot
     }
 }
 
-pub(crate) struct Paced<R> {
-    tasks: JoinSet<R>,
-    position: HashMap<Id, usize>,
+struct HostQueue<T> {
+    queue: VecDeque<(usize, T)>,
+    in_flight: usize,
+    turns: Arc<HostTurns>,
 }
 
-impl<R: Send + 'static> Paced<R> {
-    pub(crate) fn start<T, Fut>(
+pub(crate) struct Paced<T, R, F> {
+    hosts: Vec<HostQueue<T>>,
+    next_host: usize,
+    max_in_flight: usize,
+    work: F,
+    tasks: JoinSet<R>,
+    meta: HashMap<Id, (usize, usize)>,
+}
+
+impl<T, R, F, Fut> Paced<T, R, F>
+where
+    R: Send + 'static,
+    F: FnMut(T) -> Fut,
+    Fut: Future<Output = R> + Send + 'static,
+{
+    pub(crate) fn start(items: Vec<T>, host: impl Fn(&T) -> &'static str, work: F) -> Self {
+        Self::start_bounded(items, DEFAULT_MAX_IN_FLIGHT, host, work)
+    }
+
+    pub(crate) fn start_bounded(
         items: Vec<T>,
+        max_in_flight: usize,
         host: impl Fn(&T) -> &'static str,
-        work: impl Fn(T) -> Fut,
-    ) -> Self
-    where
-        Fut: Future<Output = R> + Send + 'static,
-    {
-        let mut hosts: HashMap<&'static str, Arc<HostTurns>> = HashMap::new();
-        let mut tasks = JoinSet::new();
-        let mut position = HashMap::new();
+        work: F,
+    ) -> Self {
+        Self::start_with_gap(items, max_in_flight, HOST_START_GAP, host, work)
+    }
+
+    fn start_with_gap(
+        items: Vec<T>,
+        max_in_flight: usize,
+        gap: Duration,
+        host: impl Fn(&T) -> &'static str,
+        work: F,
+    ) -> Self {
+        let mut by_host: HashMap<&'static str, usize> = HashMap::new();
+        let mut hosts: Vec<HostQueue<T>> = Vec::new();
         for (i, item) in items.into_iter().enumerate() {
-            let turns = hosts
-                .entry(host(&item))
-                .or_insert_with(|| Arc::new(HostTurns::new()))
-                .clone();
-            let job = work(item);
-            let task = tasks.spawn(async move {
-                let _slot = turns.take().await;
-                job.await
+            let h = *by_host.entry(host(&item)).or_insert_with(|| {
+                let idx = hosts.len();
+                hosts.push(HostQueue {
+                    queue: VecDeque::new(),
+                    in_flight: 0,
+                    turns: Arc::new(HostTurns::with_gap(gap)),
+                });
+                idx
             });
-            position.insert(task.id(), i);
+            hosts[h].queue.push_back((i, item));
         }
-        Self { tasks, position }
+        let mut paced = Self {
+            hosts,
+            next_host: 0,
+            max_in_flight: max_in_flight.max(1),
+            work,
+            tasks: JoinSet::new(),
+            meta: HashMap::new(),
+        };
+        paced.fill();
+        paced
+    }
+
+    fn fill(&mut self) {
+        if self.hosts.is_empty() {
+            return;
+        }
+        while self.tasks.len() < self.max_in_flight {
+            let mut spawned = false;
+            let n = self.hosts.len();
+            for offset in 0..n {
+                let h = (self.next_host + offset) % n;
+                let host = &mut self.hosts[h];
+                if host.in_flight >= FETCHES_PER_HOST {
+                    continue;
+                }
+                let Some((idx, item)) = host.queue.pop_front() else {
+                    continue;
+                };
+                host.in_flight += 1;
+                let turns = host.turns.clone();
+                let job = (self.work)(item);
+                let task = self.tasks.spawn(async move {
+                    let _slot = turns.take().await;
+                    job.await
+                });
+                self.meta.insert(task.id(), (idx, h));
+                self.next_host = (h + 1) % n;
+                spawned = true;
+                break;
+            }
+            if !spawned {
+                break;
+            }
+        }
     }
 
     pub(crate) async fn next(&mut self) -> Option<(usize, std::result::Result<R, JoinError>)> {
-        Some(match self.tasks.join_next_with_id().await? {
-            Ok((id, done)) => (self.position[&id], Ok(done)),
-            Err(e) => (self.position[&e.id()], Err(e)),
-        })
+        self.fill();
+        let done = self.tasks.join_next_with_id().await?;
+        let (idx, host_idx, out) = match done {
+            Ok((id, done)) => {
+                let (idx, h) = self.meta.remove(&id).expect("tracked task id");
+                (idx, h, Ok(done))
+            }
+            Err(e) => {
+                let (idx, h) = self.meta.remove(&e.id()).expect("tracked task id");
+                (idx, h, Err(e))
+            }
+        };
+        self.hosts[host_idx].in_flight -= 1;
+        Some((idx, out))
     }
 }
 
@@ -610,22 +740,29 @@ fn joined<T>(done: std::result::Result<Result<T>, JoinError>) -> Result<T> {
     done.unwrap_or_else(|e| Err(Error::Internal(anyhow::anyhow!("task failed: {e}"))))
 }
 
+type BoxFetchFuture = std::pin::Pin<Box<dyn Future<Output = Result<Fetched>> + Send>>;
+
 fn fetch_all(
     client: &HttpClient,
     store: Option<&Store>,
     targets: Vec<IngestParams>,
-) -> Paced<Result<Fetched>> {
-    Paced::start(
+    max_in_flight: usize,
+) -> Paced<IngestParams, Result<Fetched>, impl FnMut(IngestParams) -> BoxFetchFuture> {
+    let client = client.clone();
+    let store = store.cloned();
+    Paced::start_bounded(
         targets,
+        max_in_flight,
         |p| {
             Source::parse(&p.source)
                 .map(|s| s.host())
                 .unwrap_or_default()
         },
-        |p| {
+        move |p| {
             let client = client.clone();
-            let store = store.cloned();
-            async move { fetch_batch(&client, &p, store.as_ref()).await }
+            let store = store.clone();
+            Box::pin(async move { fetch_batch(&client, &p, store.as_ref()).await })
+                as BoxFetchFuture
         },
     )
 }
@@ -678,6 +815,7 @@ async fn store_fetched(
         .ingest(Batch {
             source: meta.clone(),
             jobs: f.jobs,
+            raw_json: f.raw_json,
             skipped: f.errors.len() as u32,
             complete_ids: f.complete_ids,
             now: chrono::Utc::now(),
@@ -712,7 +850,7 @@ pub async fn verify(client: &HttpClient, targets: Vec<IngestParams>) -> Result<V
         })
         .collect();
     let mut checks: Vec<Option<SourceCheck>> = names.iter().map(|_| None).collect();
-    let mut fetches = fetch_all(client, None, one_page);
+    let mut fetches = fetch_all(client, None, one_page, INGEST_MAX_IN_FLIGHT);
     while let Some((i, fetched)) = fetches.next().await {
         checks[i] = Some(match joined(fetched) {
             Ok(f) => check_fetch(&f, chrono::Utc::now()),
@@ -745,7 +883,7 @@ pub async fn ingest_all(
     }
     let names: Vec<String> = sources.iter().map(|p| p.source.clone()).collect();
     let mut outcomes: Vec<Option<IngestOutcome>> = names.iter().map(|_| None).collect();
-    let mut fetches = fetch_all(client, Some(store), sources);
+    let mut fetches = fetch_all(client, Some(store), sources, INGEST_MAX_IN_FLIGHT);
     while let Some((i, fetched)) = fetches.next().await {
         let source = names[i].clone();
         let outcome = match store_fetched(store, &source, joined(fetched), company_logos).await {
@@ -1208,5 +1346,151 @@ fn as_f64(v: Option<&Value>) -> Option<f64> {
         Value::Number(n) => n.as_f64(),
         Value::String(s) => s.trim().parse().ok(),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod paced_tests {
+    use super::*;
+    use ephyra::prelude::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[derive(Debug, Clone, Copy)]
+    enum Mode {
+        Ok,
+        Slow,
+        Fail,
+        Panic,
+    }
+
+    #[test]
+    fn paced_covers_every_item_once_and_bounds_concurrency_under_failures_and_panics() {
+        const HOSTS: &[&str] = &["h0", "h1", "h2", "h3", "h4"];
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_time()
+            .build()
+            .unwrap();
+        let make = |g: &mut ephyra::Source| {
+            let cap = g.int(1..=10usize);
+            let n = g.int(0..=30usize);
+            let items: Vec<(&'static str, Mode)> = (0..n)
+                .map(|_| {
+                    let host = HOSTS[g.int(0..HOSTS.len())];
+                    let mode = match g.int(0..4u8) {
+                        0 => Mode::Ok,
+                        1 => Mode::Slow,
+                        2 => Mode::Fail,
+                        _ => Mode::Panic,
+                    };
+                    (host, mode)
+                })
+                .collect();
+            (cap, items)
+        };
+        check(&Config::default().tests(120), make, |(cap, items)| {
+            rt.block_on(async {
+                let active = Arc::new(AtomicUsize::new(0));
+                let peak = Arc::new(AtomicUsize::new(0));
+                let per_host: Arc<HashMap<&'static str, (AtomicUsize, AtomicUsize)>> = Arc::new(
+                    HOSTS
+                        .iter()
+                        .map(|&h| (h, (AtomicUsize::new(0), AtomicUsize::new(0))))
+                        .collect(),
+                );
+                let dispatched: Arc<std::sync::Mutex<HashMap<&'static str, Vec<usize>>>> =
+                    Arc::new(std::sync::Mutex::new(HashMap::new()));
+                let indexed: Vec<(usize, &'static str, Mode)> = items
+                    .iter()
+                    .enumerate()
+                    .map(|(i, &(h, m))| (i, h, m))
+                    .collect();
+                let mut paced = Paced::start_with_gap(
+                    indexed,
+                    cap,
+                    Duration::ZERO,
+                    |(_, h, _)| h,
+                    |(idx, host, mode)| {
+                        dispatched
+                            .lock()
+                            .unwrap()
+                            .entry(host)
+                            .or_default()
+                            .push(idx);
+                        let active = active.clone();
+                        let peak = peak.clone();
+                        let per_host = per_host.clone();
+                        async move {
+                            let cur = active.fetch_add(1, Ordering::SeqCst) + 1;
+                            peak.fetch_max(cur, Ordering::SeqCst);
+                            let (h_cur, h_peak) = &per_host[host];
+                            let hc = h_cur.fetch_add(1, Ordering::SeqCst) + 1;
+                            h_peak.fetch_max(hc, Ordering::SeqCst);
+                            struct Guard {
+                                active: Arc<AtomicUsize>,
+                                per_host: Arc<HashMap<&'static str, (AtomicUsize, AtomicUsize)>>,
+                                host: &'static str,
+                            }
+                            impl Drop for Guard {
+                                fn drop(&mut self) {
+                                    self.active.fetch_sub(1, Ordering::SeqCst);
+                                    self.per_host[self.host].0.fetch_sub(1, Ordering::SeqCst);
+                                }
+                            }
+                            let _guard = Guard {
+                                active,
+                                per_host,
+                                host,
+                            };
+                            if matches!(mode, Mode::Slow) {
+                                tokio::time::sleep(Duration::from_millis(2)).await;
+                            }
+                            match mode {
+                                Mode::Ok | Mode::Slow => Ok(idx),
+                                Mode::Fail => Err(Error::Invalid(format!("boom {idx}"))),
+                                Mode::Panic => panic!("panic {idx}"),
+                            }
+                        }
+                    },
+                );
+                let mut seen = vec![0usize; items.len()];
+                while let Some((i, res)) = paced.next().await {
+                    seen[i] += 1;
+                    match (items[i].1, joined(res)) {
+                        (Mode::Ok | Mode::Slow, Ok(got)) => assert_eq!(got, i),
+                        (Mode::Fail | Mode::Panic, Err(_)) => {}
+                        (mode, other) => panic!("unexpected result for {mode:?}: {other:?}"),
+                    }
+                }
+                assert!(
+                    seen.iter().all(|&c| c == 1),
+                    "every item must be reported once: {seen:?}"
+                );
+                assert!(
+                    peak.load(Ordering::SeqCst) <= cap,
+                    "peak {} > cap {cap}",
+                    peak.load(Ordering::SeqCst)
+                );
+                for (h, (cur, hp)) in per_host.iter() {
+                    assert_eq!(cur.load(Ordering::SeqCst), 0, "leaked slot on {h}");
+                    assert!(
+                        hp.load(Ordering::SeqCst) <= FETCHES_PER_HOST,
+                        "host {h} peak {} > {FETCHES_PER_HOST}",
+                        hp.load(Ordering::SeqCst)
+                    );
+                }
+                assert_eq!(active.load(Ordering::SeqCst), 0);
+                let dispatched = dispatched.lock().unwrap();
+                for &h in HOSTS {
+                    let expected: Vec<usize> = items
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(i, (ih, _))| (*ih == h).then_some(i))
+                        .collect();
+                    let got = dispatched.get(h).cloned().unwrap_or_default();
+                    assert_eq!(got, expected, "host {h} must dispatch in FIFO order");
+                }
+            });
+        });
     }
 }

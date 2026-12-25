@@ -67,6 +67,7 @@ async fn replay(store: &Store, groups: &[Group]) -> anyhow::Result<(Duration, Du
                     dated_by_age: source.dated_by_age(),
                 },
                 jobs: batch,
+                raw_json: Vec::new(),
                 skipped,
                 complete_ids,
                 now: chrono::Utc::now(),

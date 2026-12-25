@@ -587,6 +587,7 @@ fn fts5_search_never_errors_on_arbitrary_queries() {
                 dated_by_age: false,
             },
             jobs: vec![j],
+            raw_json: Vec::new(),
             skipped: 0,
             complete_ids: None,
             now: Utc::now(),

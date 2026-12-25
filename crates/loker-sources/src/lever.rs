@@ -5,14 +5,19 @@ use loker_core::model::{Eligibility, NewJob, Scope, Workplace};
 use loker_core::normalize::{eligibility_from_text, employment_type, pay};
 use serde::Deserialize;
 use serde_json::Value;
+use serde_json::value::RawValue;
 
-use crate::{HttpClient, get_json_within, html_to_md};
+use crate::{HttpClient, get_text_within, html_to_md};
 
 const PAGE: usize = 25;
 const PAGE_TIMEOUT: Duration = Duration::from_secs(120);
 const MAX_PAGES: usize = 400;
 
-pub async fn fetch(client: &HttpClient, site: &str) -> anyhow::Result<Vec<Value>> {
+pub(crate) async fn fetch_raw(
+    client: &HttpClient,
+    site: &str,
+) -> anyhow::Result<Vec<Box<RawValue>>> {
+    use anyhow::Context;
     let mut items = Vec::new();
     for page in 0..MAX_PAGES {
         let url = crate::url(
@@ -23,11 +28,9 @@ pub async fn fetch(client: &HttpClient, site: &str) -> anyhow::Result<Vec<Value>
                 page * PAGE
             ),
         );
-        let body = get_json_within(client, &url, Some(PAGE_TIMEOUT)).await?;
-        let batch = body
-            .as_array()
-            .cloned()
-            .ok_or_else(|| anyhow::anyhow!("expected a JSON array of postings"))?;
+        let body = get_text_within(client, &url, Some(PAGE_TIMEOUT)).await?;
+        let batch: Vec<Box<RawValue>> = serde_json::from_str(&body)
+            .with_context(|| format!("GET {url}: expected a JSON array of postings"))?;
         let done = batch.len() < PAGE;
         items.extend(batch);
         if done {

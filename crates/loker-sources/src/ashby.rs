@@ -3,10 +3,27 @@ use loker_core::model::{Eligibility, NewJob, Pay, PayExtra, PayExtraKind, Workpl
 use loker_core::normalize::{self, eligibility_from_text, employment_type};
 use serde::Deserialize;
 use serde_json::Value;
+use serde_json::value::RawValue;
 
-use crate::{HttpClient, get_json, html_to_md};
+use crate::{HttpClient, get_text, html_to_md};
 
-pub async fn fetch(client: &HttpClient, board: &str) -> anyhow::Result<Vec<Value>> {
+#[derive(Deserialize)]
+struct Envelope {
+    #[serde(default)]
+    jobs: Option<Vec<Box<RawValue>>>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Listed {
+    is_listed: Option<bool>,
+}
+
+pub(crate) async fn fetch_raw(
+    client: &HttpClient,
+    board: &str,
+) -> anyhow::Result<Vec<Box<RawValue>>> {
+    use anyhow::Context;
     let url = crate::url(
         "https://api.ashbyhq.com",
         &format!(
@@ -14,15 +31,19 @@ pub async fn fetch(client: &HttpClient, board: &str) -> anyhow::Result<Vec<Value
             crate::segment(board)
         ),
     );
-    let body = get_json(client, &url).await?;
-    let jobs = body
-        .get("jobs")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
-    Ok(jobs
+    let body = get_text(client, &url).await?;
+    let env: Envelope =
+        serde_json::from_str(&body).with_context(|| format!("GET {url}: not JSON"))?;
+    Ok(env
+        .jobs
+        .unwrap_or_default()
         .into_iter()
-        .filter(|j| j.get("isListed").and_then(Value::as_bool) != Some(false))
+        .filter(|j| {
+            serde_json::from_str::<Listed>(j.get())
+                .ok()
+                .and_then(|l| l.is_listed)
+                != Some(false)
+        })
         .collect())
 }
 

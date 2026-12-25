@@ -41,6 +41,10 @@ the CLI commands and flags, the MCP tools, the JSON contract in `schema/v1/`
   instead of loading every canonical job at once, and `breezy`,
   `smartrecruiters` and `glints` look up only listed posting IDs on a separate
   WAL read pool without blocking ingest writes.
+- `ingest --all` now bounds in-flight and queued boards across hosts instead of
+  spawning every board at once and buffering completed fetches in memory, and
+  streams ATS board JSON item by item to keep peak memory well below 1 GB on
+  large multi-thousand-board runs.
 - Description conversion unwraps escaped HTML, drops literal `\n` between
   tags, unescapes employer-typed Markdown list items and bold runs, and
   repairs Remote OK's UTF-8-read-as-Latin-1 text.

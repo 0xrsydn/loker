@@ -3147,3 +3147,136 @@ fn closed_stdout_pipe_exits_quietly_for_printing_commands() {
         run_closed_pipe(args, false);
     }
 }
+
+#[test]
+fn ingest_all_reports_every_board_once_when_some_fail_slow_or_close() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let stop = Arc::new(AtomicBool::new(false));
+    let done = stop.clone();
+    listener.set_nonblocking(true).unwrap();
+    let server = std::thread::spawn(move || {
+        let gh = json!({ "jobs": greenhouse() }).to_string();
+        let ash = json!({ "apiVersion": "1", "jobs": ashby() }).to_string();
+        while !done.load(Ordering::Relaxed) {
+            let Ok((mut stream, _)) = listener.accept() else {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+                continue;
+            };
+            let _ = stream.set_nonblocking(false);
+            let gh = gh.clone();
+            let ash = ash.clone();
+            std::thread::spawn(move || {
+                let mut buf = [0u8; 8192];
+                let Ok(n) = stream.read(&mut buf) else {
+                    return;
+                };
+                if n == 0 {
+                    return;
+                }
+                let head = String::from_utf8_lossy(&buf[..n]);
+                let target = head.split_whitespace().nth(1).unwrap_or("/");
+                if target.starts_with("/v1/boards/ok1/") || target.starts_with("/v1/boards/ok2/") {
+                    let _ = write!(
+                        stream,
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{gh}",
+                        gh.len()
+                    );
+                } else if target.starts_with("/posting-api/job-board/slowok") {
+                    std::thread::sleep(std::time::Duration::from_millis(150));
+                    let _ = write!(
+                        stream,
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{ash}",
+                        ash.len()
+                    );
+                } else if target.starts_with("/v1/boards/err500/") {
+                    let _ = write!(
+                        stream,
+                        "HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    );
+                } else if target.starts_with("/v1/boards/badjson/") {
+                    let bad = "not-json";
+                    let _ = write!(
+                        stream,
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{bad}",
+                        bad.len()
+                    );
+                } else if target.starts_with("/posting-api/job-board/dropconn") {
+                    drop(stream);
+                } else {
+                    let _ = write!(
+                        stream,
+                        "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    );
+                }
+            });
+        }
+    });
+
+    let dir = std::env::temp_dir().join(format!("loker-e2e-mixed-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("config.toml"),
+        "version = 1\n\
+         [[sources]]\nid = \"greenhouse:ok1\"\n\
+         [[sources]]\nid = \"greenhouse:err500\"\n\
+         [[sources]]\nid = \"greenhouse:badjson\"\n\
+         [[sources]]\nid = \"greenhouse:missing\"\n\
+         [[sources]]\nid = \"ashby:slowok\"\n\
+         [[sources]]\nid = \"ashby:dropconn\"\n\
+         [[sources]]\nid = \"greenhouse:ok2\"\n",
+    )
+    .unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_loker"))
+        .args(["ingest", "--all", "--json"])
+        .env("LOKER_HOME", &dir)
+        .env("LOKER_FETCH_BASE", &base)
+        .env("RUST_LOG", "error")
+        .output()
+        .unwrap();
+    stop.store(true, Ordering::Relaxed);
+    let _ = server.join();
+    let _ = std::fs::remove_dir_all(&dir);
+
+    assert_eq!(out.status.code(), Some(1), "status={:?}", out.status);
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(report["ok"], false, "{report:#}");
+    let sources = report["sources"].as_array().unwrap();
+    let names: Vec<&str> = sources
+        .iter()
+        .map(|s| s["source"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "greenhouse:ok1",
+            "greenhouse:err500",
+            "greenhouse:badjson",
+            "greenhouse:missing",
+            "ashby:slowok",
+            "ashby:dropconn",
+            "greenhouse:ok2",
+        ],
+        "{report:#}"
+    );
+    for ok in ["greenhouse:ok1", "greenhouse:ok2", "ashby:slowok"] {
+        let entry = sources.iter().find(|s| s["source"] == ok).unwrap();
+        assert!(
+            entry["error"].is_null() && entry["stats"].is_object(),
+            "{entry:#}"
+        );
+    }
+    for fail in [
+        "greenhouse:err500",
+        "greenhouse:badjson",
+        "greenhouse:missing",
+        "ashby:dropconn",
+    ] {
+        let entry = sources.iter().find(|s| s["source"] == fail).unwrap();
+        assert!(
+            entry["error"].is_string() && entry["stats"].is_null(),
+            "{entry:#}"
+        );
+    }
+}
