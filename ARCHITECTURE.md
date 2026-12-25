@@ -239,26 +239,40 @@ an empty page with `nextOffset: None`.
 
 **Fetching.** `ingest --all` and `verify` fetch concurrently, limited per API
 host (`Source::host`): `FETCHES_PER_HOST` in flight, starts `HOST_START_GAP`
-apart. Every Greenhouse board is one host, every Ashby board another. A 429 or
-503 pauses the whole host (`COOLDOWNS`, keyed by URL host, for `Retry-After`
-or an exponential backoff, capped at `MAX_COOLDOWN`), since the limit is on
-us, not on the one request; the request is asked again, up to four times. Writes
-stay on one task, in the order fetches finish; that is safe because dedup
-depends only on what is stored, never on ingest order. Pauses between pages
-of one source (Himalayas, Workable, YC) stay in the adapter.
+apart, and globally capped (`INGEST_MAX_IN_FLIGHT`) by a pull-driven scheduler
+(`Paced`) that dispatches round-robin across hosts while keeping each host's
+queue in input order. A new task is spawned only after the previous completed
+batch has been written and dropped, so memory stays bounded when SQLite writes
+lag behind HTTP fetches. Large ATS board responses (Greenhouse, Ashby, Lever,
+Recruitee, Workable) are split into raw JSON slices (`RawValue`) and
+transformed item by item into compact `raw_json` strings rather than holding
+whole-board `serde_json::Value` trees. Every Greenhouse board is one host,
+every Ashby board another. A 429 or 503 pauses the whole host (`COOLDOWNS`,
+keyed by URL host, for `Retry-After` or an exponential backoff, capped at
+`MAX_COOLDOWN`), since the limit is on us, not on the one request; the request
+is asked again, up to four times. Writes stay on one task, in the order fetches
+finish; that is safe because dedup depends only on what is stored, never on
+ingest order. Pauses between pages of one source (Himalayas, Workable, YC) stay
+in the adapter.
 
 **Ingest cost.** Writing a listing reads and writes only rows found by a key:
 the listing by (source, id), its dedup key by (company, title), its job by id,
 its full-text row by `fts_rowid`. Nothing a batch runs reads every listing.
-The check for expired and stale listings walks two expression indexes on
-`julianday(...)`, partial to live rows, named with `INDEXED BY`. SQLite has no
-statistics here (no `ANALYZE`), and `status` alone is not selective, so a
-statement that also filters on it writes `+status` to keep the planner on the
-selective index. `ingest_lookups_use_their_index_at_any_size` (in `store.rs`)
-checks the plans of the hot statements, which are named constants there.
-Reading descriptions (pay, eligibility, visa, experience) costs more than the
-writes; each reader skips text that can't hold a match before any exact regex
-runs. `eval/scale` replays a real ingest offline and compares the databases.
+`Store::open` runs every backfill pass (`rebuild`, `merge`, `classify`,
+`role_bits`, `derive`) and role enrichment in bounded chunks rather than
+loading every job at once, and keeps a small WAL read-only pool so adapters
+that reuse stored details (`breezy`, `smartrecruiters`, `glints`) can fetch
+only their listed IDs (`live_raw_ids`) without contending with the single
+writer connection. The check for expired and stale listings walks two
+expression indexes on `julianday(...)`, partial to live rows, named with
+`INDEXED BY`. SQLite has no statistics here (no `ANALYZE`), and `status` alone
+is not selective, so a statement that also filters on it writes `+status` to
+keep the planner on the selective index.
+`ingest_lookups_use_their_index_at_any_size` (in `store.rs`) checks the plans
+of the hot statements, which are named constants there. Reading descriptions
+(pay, eligibility, visa, experience) costs more than the writes; each reader
+skips text that can't hold a match before any exact regex runs. `eval/scale`
+replays a real ingest offline and compares the databases.
 
 **Boards.** `loker discover` collects candidate boards from a finder (Common
 Crawl, Exa or Parallel search, or a file of URLs or ids), turns each into a `Board` (`board.rs`, no IO), and keeps one
@@ -296,7 +310,9 @@ all correctly (eval/discovery). The name is cleaned before both uses
 Careers", "Careers at Tide", "LP Careers Page"), stray edge punctuation
 trimmed; a name that would become empty is kept as it was.
 With `[discovery] ingest = true`, `ingest --all` adds every `live` board whose
-key config.toml doesn't list, after the configured sources.
+key config.toml doesn't list, after the configured sources, ordered never-checked
+first and then oldest `checked_at` so a cut-short run resumes from the boards
+waiting longest rather than starving later boards.
 
 **Liveness.** A listing goes `gone` when a complete fetch of its source no
 longer has it (`absent`), its source's expiry passes (`expired`), or nobody has

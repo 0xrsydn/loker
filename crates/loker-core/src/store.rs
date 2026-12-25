@@ -2380,7 +2380,8 @@ impl Store {
 
     pub async fn live_boards(&self) -> anyhow::Result<Vec<(Board, Option<String>)>> {
         let rows = sqlx::query(
-            "SELECT ats, slug, name FROM boards WHERE status = 'live' ORDER BY first_found, key",
+            "SELECT ats, slug, name FROM boards WHERE status = 'live' \
+             ORDER BY checked_at IS NOT NULL, checked_at, first_found, key",
         )
         .fetch_all(&self.pool)
         .await?;

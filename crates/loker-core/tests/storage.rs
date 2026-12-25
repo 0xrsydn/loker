@@ -134,3 +134,39 @@ async fn boards_come_due_unchecked_first_then_the_longest_unchecked() {
         "a fetch that finds no board, or no jobs, says so"
     );
 }
+
+#[tokio::test]
+async fn live_boards_order_puts_longest_unchecked_first_so_cut_short_runs_do_not_starve() {
+    use loker_core::board::{Board, BoardCheck};
+    let s = store("live-boards-order").await;
+    let board = |id: &str| Board::from_id(id).unwrap();
+    let ids = ["ashby:a", "greenhouse:b", "lever:c", "recruitee:d"];
+    s.add_boards("file:x", &ids.map(board)).await.unwrap();
+    for id in ids {
+        let check = BoardCheck::answered(board(id).slug, true, Some(2), None);
+        s.record_board_check(&board(id), Ok(&check)).await.unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(2)).await;
+    }
+
+    let order = || async {
+        s.live_boards()
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|(b, _)| b.to_string())
+            .collect::<Vec<_>>()
+    };
+
+    assert_eq!(order().await, ids);
+
+    let first_half: Vec<String> = order().await.into_iter().take(2).collect();
+    for id in &first_half {
+        s.record_board_fetch(&board(id), Some(2)).await.unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(2)).await;
+    }
+    assert_eq!(
+        order().await,
+        ["lever:c", "recruitee:d", "ashby:a", "greenhouse:b"],
+        "boards fetched in a cut-short run move to the back so the rest go first next time"
+    );
+}

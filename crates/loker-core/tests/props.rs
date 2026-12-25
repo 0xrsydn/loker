@@ -918,3 +918,48 @@ fn every_iso_name_and_accepted_alias_gives_its_own_code() {
     })
     .assert_passed();
 }
+
+#[test]
+fn cut_short_runs_cover_every_live_board_without_starvation() {
+    use loker_core::board::{Ats, Board, BoardCheck};
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let make = |g: &mut Source| {
+        let n = g.int(1..=16usize);
+        let k = g.int(1..=n);
+        (n, k)
+    };
+    let run = std::sync::atomic::AtomicUsize::new(0);
+    check(&cfg(25), make, |(n, k)| {
+        let id = run.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        rt.block_on(async {
+            let dir =
+                std::env::temp_dir().join(format!("loker-prop-starve-{}-{id}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            let s = Store::open(&dir.join("loker.db")).await.unwrap();
+            let boards: Vec<Board> = (0..n)
+                .map(|i| Board::new(Ats::Greenhouse, &format!("b{i:02}")).unwrap())
+                .collect();
+            s.add_boards("file:prop", &boards).await.unwrap();
+            for b in &boards {
+                let c = BoardCheck::answered(b.slug.clone(), true, Some(1), None);
+                s.record_board_check(b, Ok(&c)).await.unwrap();
+            }
+            let rounds = n.div_ceil(k);
+            let mut visited = BTreeSet::new();
+            for _ in 0..rounds {
+                let due = s.live_boards().await.unwrap();
+                for (b, _) in due.into_iter().take(k) {
+                    visited.insert(b.key());
+                    s.record_board_fetch(&b, Some(1)).await.unwrap();
+                }
+            }
+            s.close().await;
+            let _ = std::fs::remove_dir_all(&dir);
+            visited.len() == n
+        })
+    })
+    .assert_passed();
+}

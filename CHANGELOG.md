@@ -30,6 +30,9 @@ the CLI commands and flags, the MCP tools, the JSON contract in `schema/v1/`
 - Listings and merged jobs keep the earliest `posted_at` ever seen across
   re-ingests and dropped sources, and Recruitee and Workable boards prefer
   `created_at` over `published_at` / `published_on`.
+- `ingest --all` now orders discovered `live` boards oldest-checked first
+  (never-checked first, then oldest `checked_at`) so a cut-short run resumes
+  from the boards waiting longest instead of starving later boards.
 
 ### Fixed
 
