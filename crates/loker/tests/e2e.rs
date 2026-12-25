@@ -2986,3 +2986,164 @@ fn a_workable_board_that_disappears_is_fetched_no_more() {
         "a 404 from ingest marks the board missing: {second:#}"
     );
 }
+
+#[test]
+fn a_peer_reset_mid_write_does_not_kill_ingest_with_sigpipe() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let stop = Arc::new(AtomicBool::new(false));
+    let done = stop.clone();
+    listener.set_nonblocking(true).unwrap();
+    let server = std::thread::spawn(move || {
+        let big_token = format!("BIGTOKEN{}", "A".repeat(8 * 1024 * 1024));
+        let hybrid_page =
+            format!("{{\"results\":[{{\"shortcode\":\"A1\"}}],\"nextPage\":\"{big_token}\"}}");
+        let widget = "{\"name\":\"Test\",\"jobs\":[{\"shortcode\":\"A1\",\"title\":\"Dev\",\"url\":\"https://apply.workable.com/j/A1\",\"telecommuting\":false}]}";
+        let gh = json!({ "jobs": greenhouse() }).to_string();
+        while !done.load(Ordering::Relaxed) {
+            let Ok((mut stream, _)) = listener.accept() else {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+                continue;
+            };
+            let _ = stream.set_nonblocking(false);
+            let hybrid_page = hybrid_page.clone();
+            let gh = gh.clone();
+            std::thread::spawn(move || {
+                let mut buf = [0u8; 65536];
+                let Ok(n) = stream.read(&mut buf) else {
+                    return;
+                };
+                if n == 0 {
+                    return;
+                }
+                let head = String::from_utf8_lossy(&buf[..n]);
+                if head.contains("/v1/boards/acme/jobs") {
+                    let _ = write!(
+                        stream,
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{gh}",
+                        gh.len()
+                    );
+                } else if head.contains("/api/v1/widget/accounts/") {
+                    let _ = write!(
+                        stream,
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{widget}",
+                        widget.len()
+                    );
+                } else if head.starts_with("POST ") && !head.contains("BIGTOKEN") {
+                    let _ = write!(
+                        stream,
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{hybrid_page}",
+                        hybrid_page.len()
+                    );
+                } else {
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                    drop(stream);
+                }
+            });
+        }
+    });
+
+    let dir = std::env::temp_dir().join(format!("loker-e2e-sigpipe-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("config.toml"),
+        "version = 1\n\n[[sources]]\nid = \"greenhouse:acme\"\n\n[[sources]]\nid = \"workable:b0\"\n",
+    )
+    .unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_loker"))
+        .args(["ingest", "--all", "--json"])
+        .env("LOKER_HOME", &dir)
+        .env("LOKER_FETCH_BASE", &base)
+        .env("RUST_LOG", "error")
+        .output()
+        .unwrap();
+    stop.store(true, Ordering::Relaxed);
+    let _ = server.join();
+    let _ = std::fs::remove_dir_all(&dir);
+
+    assert_eq!(
+        out.status.code(),
+        Some(1),
+        "must exit cleanly with code 1 instead of dying to SIGPIPE: status={:?} stderr={}",
+        out.status,
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(report["ok"], false, "{report:#}");
+    let sources = report["sources"].as_array().unwrap();
+    assert_eq!(sources.len(), 2, "{report:#}");
+    assert!(
+        sources
+            .iter()
+            .any(|s| s["source"] == "greenhouse:acme" && s["error"].is_null()),
+        "{report:#}"
+    );
+    assert!(
+        sources
+            .iter()
+            .any(|s| s["source"] == "workable:b0" && s["error"].is_string()),
+        "{report:#}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn closed_stdout_pipe_exits_quietly_for_printing_commands() {
+    let stub = stub();
+    let home = Home::new("closed-pipe", &stub);
+    std::fs::create_dir_all(&home.dir).unwrap();
+    std::fs::write(
+        home.dir.join("config.toml"),
+        "version = 1\n\n[[sources]]\nid = \"greenhouse:acme\"\n\n[[sources]]\nid = \"ashby:globex\"\n",
+    )
+    .unwrap();
+    let _ = home.json(&["ingest", "--all", "--json"]);
+
+    let run_closed_pipe = |args: &[&str], read_one: bool| {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_loker"))
+            .args(args)
+            .env("LOKER_HOME", &home.dir)
+            .env("LOKER_FETCH_BASE", &stub.base)
+            .env("RUST_LOG", "error")
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut stdout = child.stdout.take().unwrap();
+        if read_one {
+            let mut one = [0u8; 1];
+            let _ = stdout.read(&mut one);
+        }
+        drop(stdout);
+        let out = child.wait_with_output().unwrap();
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(
+            out.status.code(),
+            Some(0),
+            "args={args:?} read_one={read_one} status={:?} stderr={stderr}",
+            out.status
+        );
+        assert!(
+            !stderr.contains("panicked") && !stderr.contains("Broken pipe"),
+            "args={args:?} read_one={read_one} stderr={stderr}"
+        );
+    };
+
+    for args in [
+        &["--help"][..],
+        &["schema"][..],
+        &["skill", "show"][..],
+        &["roles"][..],
+        &["roles", "--json"][..],
+        &["search"][..],
+        &["search", "--json"][..],
+        &["stats"][..],
+        &["sources", "eval"][..],
+        &["config", "check"][..],
+        &["ingest", "--all"][..],
+    ] {
+        run_closed_pipe(args, true);
+        run_closed_pipe(args, false);
+    }
+}

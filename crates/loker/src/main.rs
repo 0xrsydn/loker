@@ -1,3 +1,5 @@
+use std::io::{self, BufWriter, Write};
+use std::process::ExitCode;
 use std::sync::Arc;
 
 use clap::{Parser, Subcommand};
@@ -248,8 +250,31 @@ enum SourcesCommand {
     },
 }
 
+#[derive(Debug)]
+struct StdoutClosed;
+
+impl std::fmt::Display for StdoutClosed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("stdout closed")
+    }
+}
+
+impl std::error::Error for StdoutClosed {}
+
+fn finish_write(res: io::Result<()>) -> anyhow::Result<()> {
+    match res {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == io::ErrorKind::BrokenPipe => Err(StdoutClosed.into()),
+        Err(e) => Err(e.into()),
+    }
+}
+
+fn write_stderr_line(msg: impl std::fmt::Display) {
+    let _ = writeln!(io::stderr(), "{msg}");
+}
+
 #[tokio::main]
-async fn main() -> anyhow::Result<()> {
+async fn main() -> anyhow::Result<ExitCode> {
     // Logs go to stderr: stdout carries results, and for `mcp`, the protocol.
     tracing_subscriber::fmt()
         .with_env_filter(
@@ -257,20 +282,39 @@ async fn main() -> anyhow::Result<()> {
         )
         .with_writer(std::io::stderr)
         .init();
-    #[cfg(unix)]
-    unsafe {
-        libc::signal(libc::SIGPIPE, libc::SIG_DFL);
+    let cli = match Cli::try_parse() {
+        Ok(cli) => cli,
+        Err(e) => match e.print() {
+            Ok(()) => return Ok(ExitCode::from(e.exit_code() as u8)),
+            Err(io_err) if io_err.kind() == io::ErrorKind::BrokenPipe => {
+                return Ok(ExitCode::SUCCESS);
+            }
+            Err(io_err) => return Err(io_err.into()),
+        },
+    };
+    let mut out = BufWriter::new(io::stdout().lock());
+    let outcome = run(cli, &mut out).await;
+    let flush = finish_write(out.flush());
+    match (outcome, flush) {
+        (Ok(code), Ok(())) => Ok(code),
+        (Err(e), _) if e.is::<StdoutClosed>() => Ok(ExitCode::SUCCESS),
+        (_, Err(e)) if e.is::<StdoutClosed>() => Ok(ExitCode::SUCCESS),
+        (Err(e), _) => Err(e),
+        (Ok(_), Err(e)) => Err(e),
     }
-    let cli = Cli::parse();
-    if let Command::Schema { out } = &cli.command {
-        return write_schemas(out.as_deref());
+}
+
+async fn run(cli: Cli, out: &mut impl Write) -> anyhow::Result<ExitCode> {
+    if let Command::Schema { out: dir } = &cli.command {
+        write_schemas(dir.as_deref(), out)?;
+        return Ok(ExitCode::SUCCESS);
     }
     if let Command::Skill {
         command: SkillCommand::Show,
     } = &cli.command
     {
-        print!("{}", include_str!("../skill/SKILL.md"));
-        return Ok(());
+        finish_write(out.write_all(include_str!("../skill/SKILL.md").as_bytes()))?;
+        return Ok(ExitCode::SUCCESS);
     }
     let app = App::open(&loker_home()?).await?;
 
@@ -280,15 +324,15 @@ async fn main() -> anyhow::Result<()> {
         } => {
             let report = app.ingest_all().await?;
             if let Some(n) = &report.notice {
-                eprintln!("{n}");
+                write_stderr_line(n);
             }
             if json {
-                print_json(&report)?;
+                print_json(out, &report)?;
             } else {
-                print_ingest_all(&report);
+                finish_write(print_ingest_all(out, &report))?;
             }
             if !report.ok {
-                std::process::exit(1);
+                return Ok(ExitCode::FAILURE);
             }
         }
         Command::Ingest {
@@ -311,17 +355,17 @@ async fn main() -> anyhow::Result<()> {
                 })
                 .await?;
             if json {
-                print_json(&s)?;
+                print_json(out, &s)?;
             } else {
-                println!("{source}: {}", ingest_line(&s));
+                finish_write(writeln!(out, "{source}: {}", ingest_line(&s)))?;
             }
         }
         Command::Config {
             command: ConfigCommand::Init { country },
         } => {
             let path = loker_core::config::init(app.home(), country.as_deref())?;
-            println!("wrote {}", path.display());
-            println!("next: loker ingest --all, then loker doctor");
+            finish_write(writeln!(out, "wrote {}", path.display()))?;
+            finish_write(writeln!(out, "next: loker ingest --all, then loker doctor"))?;
         }
         Command::Config {
             command: ConfigCommand::Check,
@@ -334,17 +378,17 @@ async fn main() -> anyhow::Result<()> {
             for s in &sources {
                 let state = if s.enabled { "enabled " } else { "disabled" };
                 match &s.error {
-                    None => println!("{state} {}", s.id),
+                    None => finish_write(writeln!(out, "{state} {}", s.id))?,
                     Some(e) => {
                         bad += 1;
-                        println!("INVALID  {}: {e}", s.id)
+                        finish_write(writeln!(out, "INVALID  {}: {e}", s.id))?;
                     }
                 }
             }
             if bad > 0 {
                 anyhow::bail!("{bad} invalid source(s) in {}", path.display());
             }
-            println!("{} ok", path.display());
+            finish_write(writeln!(out, "{} ok", path.display()))?;
         }
         Command::Search {
             query,
@@ -407,9 +451,9 @@ async fn main() -> anyhow::Result<()> {
                 })
                 .await?;
             if json {
-                print_json(&result)?;
+                print_json(out, &result)?;
             } else {
-                print_search(&result);
+                finish_write(print_search(out, &result))?;
             }
         }
         Command::Get {
@@ -428,9 +472,9 @@ async fn main() -> anyhow::Result<()> {
                 })
                 .await?;
             if json {
-                print_json(&result)?;
+                print_json(out, &result)?;
             } else {
-                print_get(&result);
+                finish_write(print_get(out, &result))?;
             }
         }
         Command::Roles {
@@ -445,39 +489,44 @@ async fn main() -> anyhow::Result<()> {
         } => {
             let report = app.enrich_roles(limit, model, all_remote).await?;
             if json {
-                print_json(&report)?;
+                print_json(out, &report)?;
             } else {
-                print_enrich(&report);
+                finish_write(print_enrich(out, &report))?;
             }
             if report.failed > 0 {
-                std::process::exit(1);
+                return Ok(ExitCode::FAILURE);
             }
         }
         Command::Roles { json, .. } => {
             let roles = app.list_roles();
             if json {
-                print_json(&roles)?;
+                print_json(out, &roles)?;
             } else {
                 for r in &roles.roles {
                     let id = id_str(r.id);
                     let indent = if r.family.is_some() { "  " } else { "" };
-                    println!("{indent}{id:<24} {}", r.definition);
+                    finish_write(writeln!(out, "{indent}{id:<24} {}", r.definition))?;
                 }
-                println!();
+                finish_write(writeln!(out))?;
                 for m in &roles.modifiers {
-                    println!("{:<24} {} (modifier)", id_str(m.id), m.definition);
+                    finish_write(writeln!(
+                        out,
+                        "{:<24} {} (modifier)",
+                        id_str(m.id),
+                        m.definition
+                    ))?;
                 }
             }
         }
         Command::Stats { json } => {
             let stats = app.stats().await?;
             if json {
-                print_json(&stats)?;
+                print_json(out, &stats)?;
             } else {
                 for s in &stats.by_scope {
-                    println!("{:>10}  {}", s.scope, s.count);
+                    finish_write(writeln!(out, "{:>10}  {}", s.scope, s.count))?;
                 }
-                println!("{:>10}  {}", "total", stats.total);
+                finish_write(writeln!(out, "{:>10}  {}", "total", stats.total))?;
             }
         }
         Command::Sources {
@@ -485,9 +534,9 @@ async fn main() -> anyhow::Result<()> {
         } => {
             let eval = app.sources_eval().await?;
             if json {
-                print_json(&eval)?;
+                print_json(out, &eval)?;
             } else {
-                print_eval(&eval);
+                finish_write(print_eval(out, &eval))?;
             }
         }
         Command::Discover {
@@ -508,31 +557,31 @@ async fn main() -> anyhow::Result<()> {
                 })
                 .await?;
             if json {
-                print_json(&report)?;
+                print_json(out, &report)?;
             } else {
-                print_discover(&report);
+                finish_write(print_discover(out, &report))?;
             }
         }
         Command::Verify { sources, json } => {
             let report = app.verify(VerifyParams { sources }).await?;
             if json {
-                print_json(&report)?;
+                print_json(out, &report)?;
             } else {
-                print_verify(&report);
+                finish_write(print_verify(out, &report))?;
             }
             if !report.ok {
-                std::process::exit(1);
+                return Ok(ExitCode::FAILURE);
             }
         }
         Command::Doctor { live, json } => {
             let report = app.doctor(live).await?;
             if json {
-                print_json(&report)?;
+                print_json(out, &report)?;
             } else {
-                print_doctor(&report);
+                finish_write(print_doctor(out, &report))?;
             }
             if !report.ok {
-                std::process::exit(1);
+                return Ok(ExitCode::FAILURE);
             }
         }
         Command::Schema { .. } | Command::Skill { .. } => {
@@ -540,10 +589,10 @@ async fn main() -> anyhow::Result<()> {
         }
         Command::Mcp => loker::mcp::serve_stdio(Arc::new(app)).await?,
     }
-    Ok(())
+    Ok(ExitCode::SUCCESS)
 }
 
-fn print_enrich(r: &RoleEnrichReport) {
+fn print_enrich(out: &mut impl Write, r: &RoleEnrichReport) -> io::Result<()> {
     let mut local = Vec::new();
     if r.local_answered > 0 {
         local.push(format!("local model answered {}", r.local_answered));
@@ -556,27 +605,29 @@ fn print_enrich(r: &RoleEnrichReport) {
     } else {
         format!(" ({})", local.join(", "))
     };
-    println!(
+    writeln!(
+        out,
         "{}: asked {}, answered {}, failed {}, ${:.4}{local}; {} job(s) changed role",
         r.model, r.asked, r.answered, r.failed, r.cost_usd, r.reclassified
-    );
+    )?;
     for e in &r.errors {
-        eprintln!("  {e}");
+        write_stderr_line(format!("  {e}"));
     }
-}
-
-fn print_json(v: &impl Serialize) -> anyhow::Result<()> {
-    println!("{}", serde_json::to_string_pretty(v)?);
     Ok(())
 }
 
-fn print_search(r: &SearchResult) {
+fn print_json(out: &mut impl Write, v: &impl Serialize) -> anyhow::Result<()> {
+    let text = serde_json::to_string_pretty(v)?;
+    finish_write(writeln!(out, "{text}"))
+}
+
+fn print_search(out: &mut impl Write, r: &SearchResult) -> io::Result<()> {
     if let Some(n) = &r.notice {
-        println!("{n}");
+        writeln!(out, "{n}")?;
     }
     for hit in &r.jobs {
         match hit {
-            Hit::Full(hit) => print_hit(hit),
+            Hit::Full(hit) => print_hit(out, hit)?,
             Hit::Compact(c) => {
                 let elig = match &c.eligible {
                     Some(v) => format!("{}: {}", format!("{:?}", v.kind).to_lowercase(), v.reason),
@@ -584,7 +635,8 @@ fn print_search(r: &SearchResult) {
                 };
                 let pay = c.pay.as_deref().unwrap_or("pay n/a");
                 let yrs = years_text(c.min_years);
-                println!(
+                writeln!(
+                    out,
                     "{}  {} — {}{}{}\n    {elig} · {pay}{yrs}\n    {}",
                     c.id,
                     c.title,
@@ -592,21 +644,22 @@ fn print_search(r: &SearchResult) {
                     about(c.seniority, &c.roles, &c.modifiers),
                     partial_mark(c.partial),
                     c.url
-                );
+                )?;
             }
             Hit::Titles(t) => {
                 let verdict = t
                     .verdict
                     .map(|v| format!(" · {}", format!("{v:?}").to_lowercase()))
                     .unwrap_or_default();
-                println!(
+                writeln!(
+                    out,
                     "{}  {} — {}{}{verdict}{}",
                     t.id,
                     t.title,
                     t.company,
                     about(t.seniority, &t.roles, &t.modifiers),
                     partial_mark(t.partial)
-                );
+                )?;
             }
         }
     }
@@ -615,18 +668,19 @@ fn print_search(r: &SearchResult) {
         .map(|v| format!(" ({} yes, {} maybe, {} unknown)", v.yes, v.maybe, v.unknown))
         .unwrap_or_default();
     match r.next_offset {
-        Some(n) => eprintln!(
+        Some(n) => write_stderr_line(format!(
             "{} of {} result(s), {} with every word{verdicts}; more with --offset {n}",
             r.count, r.total, r.full_matches
-        ),
-        None => eprintln!(
+        )),
+        None => write_stderr_line(format!(
             "{} of {} result(s), {} with every word{verdicts}",
             r.count, r.total, r.full_matches
-        ),
+        )),
     }
+    Ok(())
 }
 
-fn print_hit(hit: &SearchHit) {
+fn print_hit(out: &mut impl Write, hit: &SearchHit) -> io::Result<()> {
     let job = &hit.job;
     let pay = job
         .pay
@@ -649,7 +703,8 @@ fn print_hit(hit: &SearchHit) {
         .as_ref()
         .map(|r| r.modifiers.as_slice())
         .unwrap_or(&[]);
-    println!(
+    writeln!(
+        out,
         "{}  {} — {}{}{}\n    {elig} · {pay}{yrs}\n    {}  (via {})",
         job.id,
         job.title,
@@ -658,7 +713,7 @@ fn print_hit(hit: &SearchHit) {
         partial_mark(hit.partial),
         job.url,
         via.join(", ")
-    );
+    )
 }
 
 fn id_str(v: impl Serialize) -> String {
@@ -707,24 +762,27 @@ fn partial_mark(partial: bool) -> &'static str {
     if partial { "  (partial match)" } else { "" }
 }
 
-fn print_get(r: &GetJobsResult) {
+fn print_get(out: &mut impl Write, r: &GetJobsResult) -> io::Result<()> {
     for hit in &r.jobs {
-        print_hit(hit);
+        print_hit(out, hit)?;
         if hit.job.status != "active" {
-            println!("    status: {}", hit.job.status);
+            writeln!(out, "    status: {}", hit.job.status)?;
         }
     }
     for id in &r.missing {
-        eprintln!("{id}: no such job");
+        write_stderr_line(format!("{id}: no such job"));
     }
+    Ok(())
 }
 
-fn print_eval(e: &SourcesEval) {
-    println!(
+fn print_eval(out: &mut impl Write, e: &SourcesEval) -> io::Result<()> {
+    writeln!(
+        out,
         "{} active jobs from {} live listings ({:.2} listings per job), {} closed jobs, {} blocked merges\n",
         e.canonical_jobs, e.source_jobs, e.listings_per_job, e.closed_jobs, e.blocked_keys
-    );
-    println!(
+    )?;
+    writeln!(
+        out,
         "{:<22} {:>5} {:>5} {:>6}  {:>5} {:>5} {:>5} {:>7} {:>6} {:>5}  {:>8}  last run",
         "source",
         "live",
@@ -737,7 +795,7 @@ fn print_eval(e: &SourcesEval) {
         "posted",
         "desc",
         "unmapped"
-    );
+    )?;
     let pct = |v: f64| format!("{:.0}%", v * 100.0);
     for s in &e.sources {
         let c = &s.coverage;
@@ -756,7 +814,8 @@ fn print_eval(e: &SourcesEval) {
                 ),
             })
             .unwrap_or_default();
-        println!(
+        writeln!(
+            out,
             "{:<22} {:>5} {:>5} {:>6}  {:>5} {:>5} {:>5} {:>7} {:>6} {:>5}  {:>8}  {run}",
             s.source,
             s.jobs,
@@ -769,23 +828,24 @@ fn print_eval(e: &SourcesEval) {
             pct(c.posted_at),
             pct(c.description),
             s.location_unmapped
-        );
+        )?;
     }
     if !e.overlaps.is_empty() {
-        println!("\noverlaps");
+        writeln!(out, "\noverlaps")?;
         for o in &e.overlaps {
-            println!("  {:<22} ∩ {:<22} {}", o.a, o.b, o.shared);
+            writeln!(out, "  {:<22} ∩ {:<22} {}", o.a, o.b, o.shared)?;
         }
     }
     if !e.scope_conflicts.is_empty() {
-        println!("\neligibility conflicts ({})", e.scope_conflicts.len());
+        writeln!(out, "\neligibility conflicts ({})", e.scope_conflicts.len())?;
         for c in e.scope_conflicts.iter().take(10) {
-            println!("  {}  {}\n      {}", c.job_id, c.job, c.scopes);
+            writeln!(out, "  {}  {}\n      {}", c.job_id, c.job, c.scopes)?;
         }
     }
+    Ok(())
 }
 
-fn print_discover(r: &DiscoverReport) {
+fn print_discover(out: &mut impl Write, r: &DiscoverReport) -> io::Result<()> {
     let tally = |t: &BoardTally| {
         format!(
             "{} live, {} empty, {} missing, {} private, {} unchecked, {} failed",
@@ -793,72 +853,78 @@ fn print_discover(r: &DiscoverReport) {
         )
     };
     if r.skipped {
-        println!("{}: read before (--again reads it anew)", r.finder);
+        writeln!(out, "{}: read before (--again reads it anew)", r.finder)?;
     } else {
-        println!(
+        writeln!(
+            out,
             "{}: {} boards, {} new, {} unreadable",
             r.finder, r.found, r.new, r.unreadable
-        );
+        )?;
     }
     if let Some(s) = &r.search {
-        println!(
+        writeln!(
+            out,
             "searches: {} sent, {} sent before (--again sends them), {} known boards left out",
             s.run, s.skipped, s.excluded
-        );
+        )?;
     }
     if let Some(cost) = r.cost_usd {
-        println!("search cost: ${cost:.3}");
+        writeln!(out, "search cost: ${cost:.3}")?;
     }
-    println!("checked: {}", tally(&r.checked));
-    println!("boards:  {}", tally(&r.boards));
+    writeln!(out, "checked: {}", tally(&r.checked))?;
+    writeln!(out, "boards:  {}", tally(&r.boards))?;
     for e in &r.errors {
-        println!("    {e}");
+        writeln!(out, "    {e}")?;
     }
+    Ok(())
 }
 
-fn print_verify(r: &VerifyReport) {
+fn print_verify(out: &mut impl Write, r: &VerifyReport) -> io::Result<()> {
     let mark = |s: CheckStatus| match s {
         CheckStatus::Pass => "pass",
         CheckStatus::Warn => "WARN",
         CheckStatus::Fail => "FAIL",
     };
     for src in &r.sources {
-        println!(
+        writeln!(
+            out,
             "{} {}  ({} items)",
             mark(src.status),
             src.source,
             src.fetched
-        );
+        )?;
         for c in &src.checks {
-            println!("    {:<4} {:<16} {}", mark(c.status), c.name, c.detail);
+            writeln!(out, "    {:<4} {:<16} {}", mark(c.status), c.name, c.detail)?;
         }
     }
+    Ok(())
 }
 
-fn print_doctor(r: &DoctorReport) {
+fn print_doctor(out: &mut impl Write, r: &DoctorReport) -> io::Result<()> {
     let mark = |s: CheckStatus| match s {
         CheckStatus::Pass => "pass",
         CheckStatus::Warn => "WARN",
         CheckStatus::Fail => "FAIL",
     };
     for c in &r.checks {
-        println!("{:<4} {:<28} {}", mark(c.status), c.name, c.detail);
+        writeln!(out, "{:<4} {:<28} {}", mark(c.status), c.name, c.detail)?;
         if let Some(fix) = &c.fix {
-            println!("     {:<28} -> {fix}", "");
+            writeln!(out, "     {:<28} -> {fix}", "")?;
         }
     }
     let n = |s| r.checks.iter().filter(|c| c.status == s).count();
-    println!(
+    writeln!(
+        out,
         "{} pass, {} warn, {} fail",
         n(CheckStatus::Pass),
         n(CheckStatus::Warn),
         n(CheckStatus::Fail)
-    );
+    )
 }
 
-fn write_schemas(out: Option<&std::path::Path>) -> anyhow::Result<()> {
+fn write_schemas(dir: Option<&std::path::Path>, out: &mut impl Write) -> anyhow::Result<()> {
     let schemas = loker::contract_schemas();
-    match out {
+    match dir {
         Some(dir) => {
             std::fs::create_dir_all(dir)?;
             for (name, schema) in &schemas {
@@ -867,14 +933,18 @@ fn write_schemas(out: Option<&std::path::Path>) -> anyhow::Result<()> {
                     format!("{}\n", serde_json::to_string_pretty(schema)?),
                 )?;
             }
-            eprintln!("wrote {} schemas to {}", schemas.len(), dir.display());
+            write_stderr_line(format!(
+                "wrote {} schemas to {}",
+                schemas.len(),
+                dir.display()
+            ));
         }
         None => {
             let all: serde_json::Map<String, serde_json::Value> = schemas
                 .into_iter()
                 .map(|(n, s)| (n.to_string(), s))
                 .collect();
-            print_json(&all)?;
+            print_json(out, &all)?;
         }
     }
     Ok(())
@@ -897,16 +967,17 @@ fn ingest_line(s: &loker_core::model::IngestStats) -> String {
     )
 }
 
-fn print_ingest_all(r: &IngestAllReport) {
+fn print_ingest_all(out: &mut impl Write, r: &IngestAllReport) -> io::Result<()> {
     for o in &r.sources {
         match (&o.stats, &o.error) {
-            (Some(s), _) => println!("{}: {}", o.source, ingest_line(s)),
-            (None, Some(e)) => println!("{}: FAILED: {e}", o.source),
+            (Some(s), _) => writeln!(out, "{}: {}", o.source, ingest_line(s))?,
+            (None, Some(e)) => writeln!(out, "{}: FAILED: {e}", o.source)?,
             (None, None) => {}
         }
     }
     if let Some(roles) = &r.roles {
-        print!("roles: ");
-        print_enrich(roles);
+        write!(out, "roles: ")?;
+        print_enrich(out, roles)?;
     }
+    Ok(())
 }

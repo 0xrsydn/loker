@@ -1315,7 +1315,6 @@ dependencies = [
  "chrono",
  "clap",
  "flate2",
- "libc",
  "loker-core",
  "loker-sources",
  "rmcp",

@@ -33,6 +33,9 @@ the CLI commands and flags, the MCP tools, the JSON contract in `schema/v1/`
 
 ### Fixed
 
+- Network socket writes to a peer-closed connection no longer terminate `loker`
+  with `SIGPIPE` (`status=141`); closed stdout pipes (such as `loker search |
+  head`) still exit quietly without panicking.
 - Description conversion unwraps escaped HTML, drops literal `\n` between
   tags, unescapes employer-typed Markdown list items and bold runs, and
   repairs Remote OK's UTF-8-read-as-Latin-1 text.
