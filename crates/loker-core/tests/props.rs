@@ -648,10 +648,42 @@ fn real_place_formats_give_only_their_own_country() {
         ("Lebanon", "Ohio", "United States", "US", true, false),
         ("Seoul", "Seoul", "Korea, Republic of", "KR", false, false),
         (
+            "Pyongyang",
+            "",
+            "Korea, Democratic People's Republic of",
+            "KP",
+            false,
+            false,
+        ),
+        (
             "Kinshasa",
             "Kinshasa",
             "Congo (Democratic Republic of the)",
             "CD",
+            false,
+            false,
+        ),
+        (
+            "Kinshasa",
+            "",
+            "Congo, Democratic Republic of the",
+            "CD",
+            false,
+            false,
+        ),
+        (
+            "Charlotte Amalie",
+            "",
+            "Virgin Islands, U.S.",
+            "VI",
+            false,
+            false,
+        ),
+        (
+            "La Paz",
+            "",
+            "Bolivia, Plurinational State of",
+            "BO",
             false,
             false,
         ),
@@ -678,7 +710,7 @@ fn real_place_formats_give_only_their_own_country() {
         let city_lower = city.to_ascii_lowercase();
         let city_is_country_or_sub = to_alpha2(&city_lower).is_some()
             || place_country(&city_lower).is_some_and(|(_, is_city)| !is_city);
-        let fmt = g.int(0..7usize);
+        let fmt = g.int(0..8usize);
         let text = match fmt {
             0 if !region.is_empty() => format!("{city}, {region}, {country}"),
             1 if !city_is_country_or_sub => format!("{city}, {country}"),
@@ -687,6 +719,7 @@ fn real_place_formats_give_only_their_own_country() {
             4 if !city_is_country_or_sub => format!("{city}, {country} (Hybrid)"),
             5 => format!("Anywhere in {country}"),
             6 if city_region_ok => format!("{city}, {region}"),
+            7 if !namesake && !city_is_country_or_sub => format!("{city} - {country}"),
             _ if !region.is_empty() => format!("{city}, {region}, {country}"),
             _ => format!("{city}, {country}"),
         };
@@ -820,18 +853,57 @@ fn comma_separated_lists_of_places_keep_every_country() {
 
 #[test]
 fn every_iso_name_and_accepted_alias_gives_its_own_code() {
+    let mut by_short: std::collections::BTreeMap<String, Vec<&'static str>> =
+        std::collections::BTreeMap::new();
     for c in CountryCode::iter() {
         let code = c.alpha2();
+        let name = c.name();
         assert_eq!(to_alpha2(code), Some(code), "{code}");
-        assert_eq!(to_alpha2(c.name()), Some(code), "{}", c.name());
-        assert_eq!(
-            eligibility_from_text(c.name(), Some(true)).countries,
-            [code],
-            "{}",
-            c.name()
-        );
+        assert_eq!(to_alpha2(name), Some(code), "{name}");
+        let mut forms = vec![name.to_string()];
+        if let Some((h, r)) = name.split_once(" (")
+            && let Some(q) = r.strip_suffix(')')
+        {
+            forms.push(format!("{h}, {q}"));
+        } else if let Some((h, q)) = name.split_once(',') {
+            forms.push(format!("{} ({})", h.trim(), q.trim()));
+        }
+        for form in forms {
+            assert_eq!(to_alpha2(&form), Some(code), "{form}");
+            for wrapped in [
+                form.clone(),
+                format!("{form} (Remote)"),
+                format!("Remote ({form})"),
+                format!("Remote - {form}"),
+                format!("{form} - Remote"),
+            ] {
+                let e = eligibility_from_text(&wrapped, Some(true));
+                assert_eq!(e.countries, [code], "{wrapped}: {e:?}");
+                assert_eq!(e.evidence, None, "{wrapped}: {e:?}");
+            }
+        }
+        let short = name
+            .split(" (")
+            .next()
+            .unwrap_or(name)
+            .split(',')
+            .next()
+            .unwrap_or(name)
+            .trim()
+            .to_lowercase();
+        by_short.entry(short).or_default().push(code);
     }
-    assert_eq!(to_alpha2("Virgin Islands"), None);
+    for (short, codes) in &by_short {
+        if codes.len() > 1 {
+            let want = match short.as_str() {
+                "korea" => Some("KR"),
+                "congo" => Some("CG"),
+                "virgin islands" => None,
+                other => panic!("unexpected colliding ISO short name {other:?}: {codes:?}"),
+            };
+            assert_eq!(to_alpha2(short), want, "{short:?}: {codes:?}");
+        }
+    }
     const ALIASES: &[(&str, &str)] = &[
         ("United States", "US"),
         ("USA", "US"),

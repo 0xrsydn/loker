@@ -60,12 +60,14 @@ the CLI commands and flags, the MCP tools, the JSON contract in `schema/v1/`
   to them when localized country names do not parse as English text.
 - Country name resolution no longer picks an arbitrary first ISO entry on
   ambiguous short names (`Korea` resolves to `KR`, bare `Virgin Islands` is
-  not read as `VG`), keeps comma- and parenthesis-qualified ISO names intact
-  (`Korea (Republic of)`, `Korea, Republic of`, `Congo (Democratic Republic of
-  the)`, `Virgin Islands (U.S.)`, `Holy See (Vatican City State)`), and adds
-  missing country aliases (`North Macedonia`, `Bosnia`, `Vatican City`,
-  `Eswatini`, `Great Britain`, `U.K.`, `U.S.A.`, `KSA`, `DRC`, `Hong Kong SAR`,
-  `Holland`, and common native European names).
+  not read as `VG`), matches every ISO 3166-1 qualified name in both
+  parenthesized and comma-separated forms (`Korea (Republic of)`, `Korea,
+  Republic of`, `Korea, Democratic People's Republic of`, `Congo, Democratic
+  Republic of the (Remote)`, `Virgin Islands, U.S. (Remote)`, `Bolivia,
+  Plurinational State of`, `Taiwan (Province of China)`, `Holy See (Vatican
+  City State)`), and adds missing country aliases (`North Macedonia`, `Bosnia`,
+  `Vatican City`, `Eswatini`, `Great Britain`, `U.K.`, `U.S.A.`, `KSA`, `DRC`,
+  `Hong Kong SAR`, `Holland`, and common native European names).
 - State/country collisions (`Atlanta, Georgia, United States`, `Athens,
   Georgia, United States`, `Georgia, USA`, and `Georgia` in semicolon-separated
   US state lists) and city/subdivision namesakes (`London, Ontario`, `Dublin,

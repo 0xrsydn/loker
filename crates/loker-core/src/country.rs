@@ -14,9 +14,10 @@ const ALIASES: &[(&str, &str)] = &[
     ("korea", "KR"),
     ("south korea", "KR"),
     ("republic of korea", "KR"),
-    ("korea, republic of", "KR"),
     ("korea, south", "KR"),
     ("north korea", "KP"),
+    ("democratic people's republic of korea", "KP"),
+    ("korea, north", "KP"),
     ("vietnam", "VN"),
     ("russia", "RU"),
     ("taiwan", "TW"),
@@ -42,11 +43,9 @@ const ALIASES: &[(&str, &str)] = &[
     ("swaziland", "SZ"),
     ("eswatini", "SZ"),
     ("micronesia", "FM"),
-    ("micronesia, federated states of", "FM"),
     ("democratic republic of the congo", "CD"),
     ("democratic republic of congo", "CD"),
     ("congo, the democratic republic of the", "CD"),
-    ("congo, democratic republic of the", "CD"),
     ("congo - kinshasa", "CD"),
     ("dr congo", "CD"),
     ("drc", "CD"),
@@ -72,9 +71,7 @@ const ALIASES: &[(&str, &str)] = &[
     ("east timor", "TL"),
     ("myanmar (burma)", "MM"),
     ("burma", "MM"),
-    ("virgin islands, british", "VG"),
     ("british virgin islands", "VG"),
-    ("virgin islands, u.s.", "VI"),
     ("u.s. virgin islands", "VI"),
     ("us virgin islands", "VI"),
     ("holland", "NL"),
@@ -113,14 +110,22 @@ pub fn to_alpha2(name: &str) -> Option<&'static str> {
         return Some(c.alpha2());
     }
     let folded: Option<String> = (!n.is_ascii()).then(|| n.to_lowercase().replace('’', "'"));
-    let matches = |candidate: &str| match &folded {
-        Some(f) => candidate.to_lowercase() == *f,
-        None => candidate.eq_ignore_ascii_case(n),
-    };
+    let matches = |candidate: &str| eq_folded(candidate, n, folded.as_deref());
     if let Some((_, code)) = ALIASES.iter().find(|(a, _)| matches(a)) {
         return Some(code);
     }
     if let Some(c) = CountryCode::iter().find(|c| matches(c.name())) {
+        return Some(c.alpha2());
+    }
+    let input = folded.as_deref().unwrap_or(n);
+    if let Some((head, qual)) = split_qualified(input)
+        && let Some(c) = CountryCode::iter().find(|c| {
+            split_qualified(c.name()).is_some_and(|(ch, cq)| {
+                eq_folded(ch, head, folded.is_some().then_some(head))
+                    && eq_folded(cq, qual, folded.is_some().then_some(qual))
+            })
+        })
+    {
         return Some(c.alpha2());
     }
     let mut shorts = CountryCode::iter().filter(|c| matches(short_name(c.name())));
@@ -128,6 +133,23 @@ pub fn to_alpha2(name: &str) -> Option<&'static str> {
         (Some(c), None) => Some(c.alpha2()),
         _ => None,
     }
+}
+
+fn eq_folded(candidate: &str, input: &str, folded: Option<&str>) -> bool {
+    match folded {
+        Some(f) => candidate.to_lowercase() == f,
+        None => candidate.eq_ignore_ascii_case(input),
+    }
+}
+
+fn split_qualified(s: &str) -> Option<(&str, &str)> {
+    if let Some((head, rest)) = s.split_once(" (")
+        && let Some(qual) = rest.strip_suffix(')')
+    {
+        return Some((head.trim(), qual.trim()));
+    }
+    let (head, qual) = s.split_once(',')?;
+    Some((head.trim(), qual.trim()))
 }
 
 fn short_name(full: &str) -> &str {

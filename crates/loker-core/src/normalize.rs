@@ -683,6 +683,196 @@ fn strip_wrapper(s: &str) -> &str {
     s
 }
 
+fn strip_workplace_edges(s: &str) -> &str {
+    let mut s = strip_wrapper(s.trim());
+    for prefix in [
+        "remote - ",
+        "remote – ",
+        "remote — ",
+        "remote- ",
+        "remote -",
+        "hybrid - ",
+        "hybrid – ",
+        "hybrid — ",
+        "onsite - ",
+        "on-site - ",
+        "in-office - ",
+    ] {
+        if let Some(rest) = s.strip_prefix(prefix) {
+            let rest = rest.trim();
+            if !rest.is_empty() {
+                s = rest;
+                break;
+            }
+        }
+    }
+    for suffix in [
+        " - remote",
+        " – remote",
+        " — remote",
+        "- remote",
+        " -remote",
+        " - hybrid",
+        " – hybrid",
+        " — hybrid",
+        " - onsite",
+        " - on-site",
+        " - in-office",
+    ] {
+        if let Some(rest) = s.strip_suffix(suffix) {
+            let rest = rest.trim();
+            if !rest.is_empty() {
+                s = rest;
+                break;
+            }
+        }
+    }
+    s
+}
+
+fn is_workplace_only(s: &str) -> bool {
+    let mut p = s.trim().to_string();
+    for n in NOISE {
+        p = strip_phrase(&p, n);
+    }
+    p.split_whitespace()
+        .all(|w| w.chars().all(|c| !c.is_alphanumeric()))
+}
+
+fn single_country(raw: &str) -> Option<String> {
+    let chunk = strip_workplace_edges(raw);
+    if !chunk.is_empty() && country::to_alpha2(chunk).is_some() {
+        return Some(chunk.to_string());
+    }
+    let s = raw.trim();
+    if let Some((before, rest)) = s.split_once('(')
+        && let Some(inner) = rest.strip_suffix(')')
+        && is_workplace_only(before)
+    {
+        let inner = inner.trim();
+        if !inner.is_empty() && country::to_alpha2(inner).is_some() {
+            return Some(inner.to_string());
+        }
+    }
+    None
+}
+
+fn split_dash_left(s: &str) -> Option<(&str, &str)> {
+    [" - ", " – ", " — "]
+        .iter()
+        .filter_map(|sep| s.split_once(sep))
+        .min_by_key(|(l, _)| l.len())
+}
+
+fn split_dash_right(s: &str) -> Option<(&str, &str)> {
+    [" - ", " – ", " — "]
+        .iter()
+        .filter_map(|sep| s.rsplit_once(sep))
+        .max_by_key(|(l, _)| l.len())
+}
+
+fn joined_country<'a>(
+    first: &'a str,
+    second: &'a str,
+) -> Option<(Option<&'a str>, String, Option<&'a str>)> {
+    let a = strip_workplace_edges(first);
+    let b = strip_workplace_edges(second);
+    let joined = format!("{a}, {b}");
+    if country::to_alpha2(&joined).is_some() {
+        return Some((None, joined, None));
+    }
+    let first_t = first.trim();
+    let second_t = second.trim();
+    if let Some((before, inner_a)) = first_t.split_once('(')
+        && let Some(inner_b) = second_t.strip_suffix(')')
+        && is_workplace_only(before)
+    {
+        let joined = format!("{}, {}", inner_a.trim(), inner_b.trim());
+        if country::to_alpha2(&joined).is_some() {
+            return Some((None, joined, None));
+        }
+    }
+    if let Some((b_head, tail)) = split_dash_left(second_t) {
+        let joined = format!("{a}, {}", strip_wrapper(b_head.trim()));
+        if country::to_alpha2(&joined).is_some() {
+            let tail = tail.trim();
+            return Some((None, joined, (!tail.is_empty()).then_some(tail)));
+        }
+    }
+    if let Some((lead, a_tail)) = split_dash_right(first_t) {
+        let joined = format!("{}, {b}", strip_wrapper(a_tail.trim()));
+        if country::to_alpha2(&joined).is_some() {
+            let lead = lead.trim();
+            return Some(((!lead.is_empty()).then_some(lead), joined, None));
+        }
+    }
+    None
+}
+
+fn parse_chunk(
+    chunk: &str,
+    parts: &mut Vec<String>,
+    worldwide: &mut bool,
+    has_place_text: &mut bool,
+) {
+    for sub in chunk
+        .split(" - ")
+        .flat_map(|p| p.split(" – "))
+        .flat_map(|p| p.split(" — "))
+        .flat_map(|p| p.split("- "))
+        .flat_map(|p| p.split(" -"))
+    {
+        let trimmed = strip_wrapper(sub.trim());
+        if !trimmed.is_empty() && country::to_alpha2(trimmed).is_some() {
+            *has_place_text = true;
+            parts.push(trimmed.to_string());
+            continue;
+        }
+        let split_and = place(trimmed).is_none();
+        let pieces: Vec<&str> = if split_and {
+            trimmed
+                .split(" & ")
+                .flat_map(|p| p.split(" and "))
+                .collect()
+        } else {
+            vec![trimmed]
+        };
+        for piece in pieces {
+            for part in piece.split(['(', ')']) {
+                let mut p = part
+                    .trim()
+                    .trim_matches(|c: char| c == '-' || c == '–' || c == '—')
+                    .trim()
+                    .to_string();
+                if WORLDWIDE.contains(&p.as_str()) {
+                    *worldwide = true;
+                    continue;
+                }
+                for prefix in WRAPPER_PREFIXES {
+                    if let Some(rest) = p.strip_prefix(prefix) {
+                        let rest = rest.trim();
+                        if !rest.is_empty() {
+                            p = rest.to_string();
+                            break;
+                        }
+                    }
+                }
+                for n in NOISE {
+                    p = strip_phrase(&p, n);
+                }
+                let p = p.split_whitespace().collect::<Vec<_>>().join(" ");
+                let p = p
+                    .trim_matches(|c: char| c == '-' || c == '–' || c == '—' || c == ':')
+                    .trim();
+                if !p.is_empty() {
+                    *has_place_text = true;
+                    parts.push(p.to_string());
+                }
+            }
+        }
+    }
+}
+
 fn joined_places(p: &str) -> Vec<Place> {
     if p.contains('-') {
         let segs: Vec<&str> = p
@@ -834,81 +1024,39 @@ pub fn eligibility_from_text(text: &str, remote: Option<bool>) -> Eligibility {
             let comma_chunks: Vec<&str> = group.split(',').collect();
             let mut ci = 0;
             while ci < comma_chunks.len() {
-                let first_chunk = strip_wrapper(comma_chunks[ci].trim());
-                if ci + 1 < comma_chunks.len() {
-                    let joined = format!("{first_chunk}, {}", comma_chunks[ci + 1].trim());
-                    if country::to_alpha2(&joined).is_some() {
-                        has_place_text = true;
-                        parts.push(joined);
-                        ci += 2;
-                        continue;
+                if ci + 1 < comma_chunks.len()
+                    && let Some((lead, joined, trail)) =
+                        joined_country(comma_chunks[ci], comma_chunks[ci + 1])
+                {
+                    if let Some(lead) = lead {
+                        parse_chunk(
+                            strip_wrapper(lead),
+                            &mut parts,
+                            &mut worldwide,
+                            &mut has_place_text,
+                        );
                     }
-                }
-                let chunk = first_chunk;
-                if !chunk.is_empty() && country::to_alpha2(chunk).is_some() {
                     has_place_text = true;
-                    parts.push(chunk.to_string());
+                    parts.push(joined);
+                    if let Some(trail) = trail {
+                        parse_chunk(
+                            strip_wrapper(trail),
+                            &mut parts,
+                            &mut worldwide,
+                            &mut has_place_text,
+                        );
+                    }
+                    ci += 2;
+                    continue;
+                }
+                if let Some(single) = single_country(comma_chunks[ci]) {
+                    has_place_text = true;
+                    parts.push(single);
                     ci += 1;
                     continue;
                 }
-                for sub in chunk
-                    .split(" - ")
-                    .flat_map(|p| p.split(" – "))
-                    .flat_map(|p| p.split(" — "))
-                    .flat_map(|p| p.split("- "))
-                    .flat_map(|p| p.split(" -"))
-                {
-                    let trimmed = strip_wrapper(sub.trim());
-                    if !trimmed.is_empty() && country::to_alpha2(trimmed).is_some() {
-                        has_place_text = true;
-                        parts.push(trimmed.to_string());
-                        continue;
-                    }
-                    let split_and = place(trimmed).is_none();
-                    let pieces: Vec<&str> = if split_and {
-                        trimmed
-                            .split(" & ")
-                            .flat_map(|p| p.split(" and "))
-                            .collect()
-                    } else {
-                        vec![trimmed]
-                    };
-                    for piece in pieces {
-                        for part in piece.split(['(', ')']) {
-                            let mut p = part
-                                .trim()
-                                .trim_matches(|c: char| c == '-' || c == '–' || c == '—')
-                                .trim()
-                                .to_string();
-                            if WORLDWIDE.contains(&p.as_str()) {
-                                worldwide = true;
-                                continue;
-                            }
-                            for prefix in WRAPPER_PREFIXES {
-                                if let Some(rest) = p.strip_prefix(prefix) {
-                                    let rest = rest.trim();
-                                    if !rest.is_empty() {
-                                        p = rest.to_string();
-                                        break;
-                                    }
-                                }
-                            }
-                            for n in NOISE {
-                                p = strip_phrase(&p, n);
-                            }
-                            let p = p.split_whitespace().collect::<Vec<_>>().join(" ");
-                            let p = p
-                                .trim_matches(|c: char| {
-                                    c == '-' || c == '–' || c == '—' || c == ':'
-                                })
-                                .trim();
-                            if !p.is_empty() {
-                                has_place_text = true;
-                                parts.push(p.to_string());
-                            }
-                        }
-                    }
-                }
+                let chunk = strip_wrapper(comma_chunks[ci].trim());
+                parse_chunk(chunk, &mut parts, &mut worldwide, &mut has_place_text);
                 ci += 1;
             }
             if let Some(found) = resolve_country_list(&parts) {
