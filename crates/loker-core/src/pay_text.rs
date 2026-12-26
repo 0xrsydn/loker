@@ -479,12 +479,7 @@ fn period_word(text: &str) -> Option<Period> {
     static WORD: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"(?i)\b(?:per\s+|an?\s+)?(?P<p>annum|annually|annual|yearly|year|hourly|hour|monthly|month|weekly|daily)\b").unwrap()
     });
-    let p = WORD.captures(text)?;
-    let w = p["p"].to_lowercase();
-    normalize::pay_period(match w.as_str() {
-        "annum" => "year",
-        w => w,
-    })
+    normalize::pay_period(&WORD.captures(text)?["p"])
 }
 
 fn clean(text: &str) -> String {

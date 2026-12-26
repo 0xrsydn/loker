@@ -36,6 +36,8 @@ the CLI commands and flags, the MCP tools, the JSON contract in `schema/v1/`
 
 ### Fixed
 
+- Pay stated "per annum" is read as yearly pay. Before, the figure could be
+  dropped, or read as monthly when the word "month" stood just above it.
 - Network socket writes to a peer-closed connection no longer terminate `loker`
   with `SIGPIPE` (`status=141`); closed stdout pipes (such as `loker search |
   head`) still exit quietly without panicking.
