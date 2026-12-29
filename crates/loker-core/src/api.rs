@@ -1135,7 +1135,7 @@ pub fn live_checks(r: &VerifyReport) -> Vec<DoctorCheck> {
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct IngestParams {
-    /// Source instance: `himalayas`, `jobicy`, `remoteok`, `weworkremotely`, `lokerid`, `dealls`, `glints`, `workable`, `ycombinator`, `greenhouse:<board>`, `ashby:<board>`, `breezy:<board>`, `lever:<site>`, `recruitee:<board>`, `smartrecruiters:<company>`, `workable:<account>`.
+    /// Source instance: `himalayas`, `jobicy`, `remoteok`, `weworkremotely`, `lokerid`, `dealls`, `glints`, `workable`, `ycombinator`, `greenhouse:<board>`, `ashby:<board>`, `breezy:<board>`, `lever:<site>`, `recruitee:<board>`, `smartrecruiters:<company>`, `workable:<account>`, `jsonld:<url>`.
     pub source: String,
     /// Pages to fetch where the source paginates (himalayas and workable: 20 jobs a page; lokerid: 21 jobs a page, at most 20 pages; dealls: 55 jobs a page; glints: 100 jobs per sitemap file plus a 15-bucket recent-search pass; ycombinator: 40 companies a page), default 3, at most 50.
     pub pages: Option<u32>,

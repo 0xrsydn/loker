@@ -612,6 +612,21 @@ Combinator's 429.
   level only where it names one (as SmartRecruiters'): "Mid-Senior level" and
   "Associate" span several. No pay fields; `posted_at` prefers `created_at`
   over `published_on`.
+- *JSON-LD careers pages* (`jsonld:<url>`, canonicalized to `jsonld:<host><path>`):
+  fetches the careers page over HTTPS (`http://`, credentials, ports, queries and
+  non-domain hosts are rejected). If the page embeds Schema.org `JobPosting` JSON-LD
+  directly (object, array or `@graph`), those postings are used; otherwise same-origin
+  sub-links under the careers path are fetched (falling back to `/sitemap.xml` when
+  the page has none, capped at 500 pages and 20 during `verify`, at most 4 in flight
+  per host). Every open role on the page is listed, so `complete_id` is the detail
+  path and removed roles close automatically; if a detail page fails with a transient
+  non-404/410 error, a previously stored raw listing is reused when available and
+  otherwise the fetch is marked incomplete so missing roles are not closed.
+  `hiringOrganization`, `datePosted`, `validThrough`, `employmentType`, `baseSalary`,
+  `jobLocationType` (`TELECOMMUTE`), `applicantLocationRequirements` and
+  `jobLocation` map through the shared normalizers; a `TELECOMMUTE` posting with no
+  structured locations also checks a short leading `"Remote · <place>"` line in the
+  description before falling back to `eligibility_text`.
 - *Y Combinator:* no JSON API; each page is Rails + Inertia with its data in
   one `data-page` attribute. Listing routes are capped (20 on the landing
   page, 36–50 per role or location) and ignore pagination, but the sitemap

@@ -52,7 +52,7 @@ Koper, a pink locker.
 - **Many sources, one command.** Himalayas, Jobicy, Remote OK, We Work
   Remotely, Loker.id, Dealls and Glints (Indonesia) and Y Combinator's board,
   plus any company's Ashby, Breezy, Greenhouse, Lever, Recruitee,
-  SmartRecruiters or Workable board.
+  SmartRecruiters, Workable or Schema.org `JobPosting` JSON-LD careers page.
 - **It finds the boards too.** `loker discover` reads Common Crawl for company
   boards and checks which are live.
 - **Stale jobs close.** A listing its source no longer has is closed, and

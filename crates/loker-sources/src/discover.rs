@@ -54,7 +54,7 @@ impl Candidates {
         let hosts: Vec<Vec<GreenhouseJob>> = by_host.into_values().collect();
         let mut lookups = Paced::start(
             hosts.clone(),
-            |_| Source::Greenhouse(String::new()).host(),
+            |_| Source::Greenhouse(String::new()).host().to_string(),
             |jobs| {
                 let client = client.clone();
                 async move { greenhouse_board_of(&client, &jobs).await }
@@ -288,7 +288,7 @@ async fn check_due(
     let mut errors = Vec::new();
     let mut checks = Paced::start(
         boards.clone(),
-        |b| Source::from(b).host(),
+        |b| Source::from(b).host().to_string(),
         |b| {
             let client = client.clone();
             async move { check_board(&client, &b).await.map_err(Error::Internal) }

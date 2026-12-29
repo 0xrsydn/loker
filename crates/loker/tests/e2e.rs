@@ -329,6 +329,9 @@ fn route(target: &str, shrink: bool) -> (&'static str, Value) {
         "/api/v2/job/c517b5f1-2ff9-46aa-8b4b-0a1d4b6b788f" => ("200 OK", glints_detail(0)),
         "/api/v2/job/e242311c-f3c3-4095-bee8-b172465032a9" => ("200 OK", glints_detail(1)),
         "/api/v2/job/bad00000-0000-4000-8000-000000000000" => ("200 OK", glints_detail(2)),
+        "/jsonld.example/careers" => ("200 OK", Value::String(jsonld_index(shrink))),
+        "/jsonld.example/careers/systems-engineer" => ("200 OK", Value::String(jsonld_detail(0))),
+        "/jsonld.example/careers/research-scientist" => ("200 OK", Value::String(jsonld_detail(1))),
         _ => ("404 Not Found", json!({})),
     }
 }
@@ -3279,4 +3282,116 @@ fn ingest_all_reports_every_board_once_when_some_fail_slow_or_close() {
             "{entry:#}"
         );
     }
+}
+
+fn jsonld_index(shrink: bool) -> String {
+    if shrink {
+        r#"<html><body>
+          <a href="/careers/systems-engineer">Systems Engineer</a>
+        </body></html>"#
+            .into()
+    } else {
+        r#"<html><body>
+          <a href="/careers">Careers</a>
+          <a href="/careers/systems-engineer">Systems Engineer</a>
+          <a href="/careers/research-scientist">Research Scientist</a>
+          <a href="https://other.example/careers/ignored">Ignored</a>
+        </body></html>"#
+            .into()
+    }
+}
+
+fn jsonld_detail(index: usize) -> String {
+    let posting = if index == 0 {
+        json!({
+            "@context": "https://schema.org",
+            "@type": "JobPosting",
+            "title": "Systems Engineer",
+            "description": "<p>Remote · Americas (US time zones)</p><p>Build distributed Rust infrastructure.</p>",
+            "datePosted": "2026-12-01",
+            "employmentType": "FULL_TIME",
+            "hiringOrganization": {
+                "@type": "Organization",
+                "name": "JsonLd Labs",
+                "url": "https://jsonld.example/"
+            },
+            "url": "https://jsonld.example/careers/systems-engineer",
+            "jobLocationType": "TELECOMMUTE"
+        })
+    } else {
+        json!({
+            "@context": "https://schema.org",
+            "@type": "JobPosting",
+            "title": "Research Scientist",
+            "description": "<p>Work on open models in Berlin.</p>",
+            "datePosted": "2026-12-02",
+            "employmentType": "FULL_TIME",
+            "hiringOrganization": {
+                "@type": "Organization",
+                "name": "JsonLd Labs"
+            },
+            "url": "https://jsonld.example/careers/research-scientist",
+            "jobLocation": {
+                "@type": "Place",
+                "address": {
+                    "@type": "PostalAddress",
+                    "addressLocality": "Berlin",
+                    "addressCountry": "DE"
+                }
+            }
+        })
+    };
+    format!(
+        "<html><head><script type=\"application/ld+json\">{posting}</script></head><body></body></html>"
+    )
+}
+
+#[test]
+fn jsonld_careers_page_reads_and_closes_removed_roles() {
+    let stub = stub();
+    let home = Home::new("jsonld", &stub);
+
+    let first = home.json(&["ingest", "jsonld:https://jsonld.example/careers", "--json"]);
+    assert_eq!(first["fetched"], 2, "{first:#}");
+    assert_eq!(first["new"], 2, "{first:#}");
+
+    let us = home.json(&["search", "Systems", "--country", "US", "--json"]);
+    assert_eq!(us["total"], 1, "{us:#}");
+    assert_eq!(us["jobs"][0]["company"], "JsonLd Labs");
+    assert_eq!(
+        us["jobs"][0]["sources"][0]["source"],
+        "jsonld:jsonld.example/careers"
+    );
+    assert_eq!(us["jobs"][0]["eligible"]["kind"], "yes");
+
+    let de = home.json(&[
+        "search",
+        "Research",
+        "--country",
+        "DE",
+        "--accept-onsite",
+        "Berlin",
+        "--json",
+    ]);
+    assert_eq!(de["total"], 1, "{de:#}");
+    assert_eq!(de["jobs"][0]["eligible"]["kind"], "yes");
+
+    stub.shrink.store(true, Ordering::Relaxed);
+    let second = home.json(&["ingest", "jsonld:jsonld.example/careers", "--json"]);
+    assert_eq!(second["fetched"], 1, "{second:#}");
+    assert_eq!(second["closed"], 1, "{second:#}");
+
+    let after = home.json(&[
+        "search",
+        "Research",
+        "--country",
+        "DE",
+        "--accept-onsite",
+        "Berlin",
+        "--json",
+    ]);
+    assert_eq!(after["total"], 0, "{after:#}");
+
+    let verified = home.json(&["verify", "jsonld:jsonld.example/careers", "--json"]);
+    assert_eq!(verified["ok"], true, "{verified:#}");
 }

@@ -8,6 +8,7 @@ pub mod glints;
 pub mod greenhouse;
 pub mod himalayas;
 pub mod jobicy;
+pub mod jsonld;
 pub mod lever;
 pub mod lokerid;
 pub mod markup;
@@ -67,6 +68,7 @@ pub const SOURCES: &[&str] = &[
     "recruitee:<board>",
     "smartrecruiters:<company>",
     "workable:<account>",
+    "jsonld:<url>",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -87,6 +89,7 @@ pub enum Source {
     Recruitee(String),
     SmartRecruiters(String),
     WorkableBoard(String),
+    JsonLd { host: String, path: String },
 }
 
 #[deny(clippy::wildcard_enum_match_arm)]
@@ -123,6 +126,9 @@ impl Source {
             Some(("recruitee", b)) => Ok(Source::Recruitee(board(b)?)),
             Some(("smartrecruiters", b)) => Ok(Source::SmartRecruiters(board(b)?)),
             Some(("workable", b)) => Ok(Source::WorkableBoard(board(b)?)),
+            Some(("jsonld", target)) => jsonld::parse_target(target)
+                .map(|(host, path)| Source::JsonLd { host, path })
+                .ok_or_else(bad),
             Some(_) => Err(bad()),
         }
     }
@@ -145,6 +151,7 @@ impl Source {
             Source::Recruitee(b) => format!("recruitee:{}", b.to_lowercase()),
             Source::SmartRecruiters(b) => format!("smartrecruiters:{}", b.to_lowercase()),
             Source::WorkableBoard(b) => format!("workable:{}", b.to_lowercase()),
+            Source::JsonLd { host, path } => jsonld::canonical_id(host, path),
         }
     }
 
@@ -156,7 +163,8 @@ impl Source {
             | Source::Lever(_)
             | Source::Recruitee(_)
             | Source::SmartRecruiters(_)
-            | Source::WorkableBoard(_) => SourceKind::Employer,
+            | Source::WorkableBoard(_)
+            | Source::JsonLd { .. } => SourceKind::Employer,
             Source::Himalayas
             | Source::Jobicy
             | Source::RemoteOk
@@ -199,7 +207,8 @@ impl Source {
             | Source::Dealls
             | Source::Glints
             | Source::Greenhouse(_)
-            | Source::Ashby(_) => None,
+            | Source::Ashby(_)
+            | Source::JsonLd { .. } => None,
         }
     }
 
@@ -220,7 +229,8 @@ impl Source {
             | Source::Lever(_)
             | Source::Recruitee(_)
             | Source::SmartRecruiters(_)
-            | Source::WorkableBoard(_) => false,
+            | Source::WorkableBoard(_)
+            | Source::JsonLd { .. } => false,
         }
     }
 
@@ -240,7 +250,8 @@ impl Source {
             | Source::Lever(_)
             | Source::Recruitee(_)
             | Source::SmartRecruiters(_)
-            | Source::WorkableBoard(_) => false,
+            | Source::WorkableBoard(_)
+            | Source::JsonLd { .. } => false,
         }
     }
 
@@ -261,7 +272,8 @@ impl Source {
             | Source::Lever(_)
             | Source::Recruitee(_)
             | Source::SmartRecruiters(_)
-            | Source::WorkableBoard(_) => false,
+            | Source::WorkableBoard(_)
+            | Source::JsonLd { .. } => false,
         }
     }
 
@@ -277,6 +289,7 @@ impl Source {
             | Source::Recruitee(_)
             | Source::SmartRecruiters(_) => Some(raw.get("id").and_then(as_string)),
             Source::WorkableBoard(_) => Some(raw.get("shortcode").and_then(as_string)),
+            Source::JsonLd { .. } => Some(jsonld::complete_id(raw)),
             Source::Himalayas
             | Source::Jobicy
             | Source::RemoteOk
@@ -289,7 +302,7 @@ impl Source {
         }
     }
 
-    pub fn host(&self) -> &'static str {
+    pub fn host(&self) -> &str {
         match self {
             Source::Himalayas => "himalayas.app",
             Source::Jobicy => "jobicy.com",
@@ -307,6 +320,7 @@ impl Source {
             Source::Recruitee(_) => "recruitee.com",
             Source::SmartRecruiters(_) => "api.smartrecruiters.com",
             Source::WorkableBoard(_) => "apply.workable.com",
+            Source::JsonLd { host, .. } => host.as_str(),
         }
     }
 
@@ -356,6 +370,9 @@ impl Source {
                 smartrecruiters::fetch(client, b, &self.id(), store).await?,
             )),
             Source::WorkableBoard(b) => Ok(json(workable_board::fetch_raw(client, b).await?)),
+            Source::JsonLd { host, path } => Ok(values(
+                jsonld::fetch(client, host, path, &self.id(), store).await?,
+            )),
         }
     }
 
@@ -378,6 +395,7 @@ impl Source {
             Source::Recruitee(b) => recruitee::transform(&id, b, raw),
             Source::SmartRecruiters(b) => smartrecruiters::transform(&id, b, raw),
             Source::WorkableBoard(b) => workable_board::transform(&id, b, raw),
+            Source::JsonLd { host, .. } => jsonld::transform(&id, host, raw),
         }
     }
     pub fn board(&self) -> Option<Board> {
@@ -397,7 +415,8 @@ impl Source {
             | Source::Ycombinator
             | Source::LokerId
             | Source::Dealls
-            | Source::Glints => None,
+            | Source::Glints
+            | Source::JsonLd { .. } => None,
         }
     }
 }
@@ -632,27 +651,31 @@ where
     F: FnMut(T) -> Fut,
     Fut: Future<Output = R> + Send + 'static,
 {
-    pub(crate) fn start(items: Vec<T>, host: impl Fn(&T) -> &'static str, work: F) -> Self {
+    pub(crate) fn start<H: Eq + std::hash::Hash>(
+        items: Vec<T>,
+        host: impl Fn(&T) -> H,
+        work: F,
+    ) -> Self {
         Self::start_bounded(items, DEFAULT_MAX_IN_FLIGHT, host, work)
     }
 
-    pub(crate) fn start_bounded(
+    pub(crate) fn start_bounded<H: Eq + std::hash::Hash>(
         items: Vec<T>,
         max_in_flight: usize,
-        host: impl Fn(&T) -> &'static str,
+        host: impl Fn(&T) -> H,
         work: F,
     ) -> Self {
         Self::start_with_gap(items, max_in_flight, HOST_START_GAP, host, work)
     }
 
-    fn start_with_gap(
+    fn start_with_gap<H: Eq + std::hash::Hash>(
         items: Vec<T>,
         max_in_flight: usize,
         gap: Duration,
-        host: impl Fn(&T) -> &'static str,
+        host: impl Fn(&T) -> H,
         work: F,
     ) -> Self {
-        let mut by_host: HashMap<&'static str, usize> = HashMap::new();
+        let mut by_host: HashMap<H, usize> = HashMap::new();
         let mut hosts: Vec<HostQueue<T>> = Vec::new();
         for (i, item) in items.into_iter().enumerate() {
             let h = *by_host.entry(host(&item)).or_insert_with(|| {
@@ -755,7 +778,7 @@ fn fetch_all(
         max_in_flight,
         |p| {
             Source::parse(&p.source)
-                .map(|s| s.host())
+                .map(|s| s.host().to_string())
                 .unwrap_or_default()
         },
         move |p| {
@@ -1409,7 +1432,7 @@ mod paced_tests {
                     indexed,
                     cap,
                     Duration::ZERO,
-                    |(_, h, _)| h,
+                    |(_, h, _)| *h,
                     |(idx, host, mode)| {
                         dispatched
                             .lock()

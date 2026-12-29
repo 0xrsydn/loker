@@ -30,7 +30,7 @@ struct Cli {
 enum Command {
     /// Fetch a source once and store what it returns (or every configured source with --all).
     Ingest {
-        /// Source: himalayas, jobicy, remoteok, weworkremotely, lokerid, dealls, glints, workable, ycombinator, greenhouse:<board>, ashby:<board>, breezy:<board>, lever:<site>, recruitee:<board>, smartrecruiters:<company>, workable:<account>.
+        /// Source: himalayas, jobicy, remoteok, weworkremotely, lokerid, dealls, glints, workable, ycombinator, greenhouse:<board>, ashby:<board>, breezy:<board>, lever:<site>, recruitee:<board>, smartrecruiters:<company>, workable:<account>, jsonld:<url>.
         #[arg(required_unless_present = "all")]
         source: Option<String>,
         /// Every enabled source in config.toml; exits non-zero if any fails.

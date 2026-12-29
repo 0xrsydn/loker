@@ -358,7 +358,8 @@ id = "weworkremotely"
 # country = "PH"       # only jobs Workable places in this country; or a list: ["PH", "ID"]
 
 # A company's own board: greenhouse:<slug>, ashby:<slug>, lever:<site>,
-# breezy:<slug>, recruitee:<slug>, smartrecruiters:<company> or workable:<account>.
+# breezy:<slug>, recruitee:<slug>, smartrecruiters:<company>, workable:<account>,
+# or a custom careers page publishing Schema.org JobPosting JSON-LD: jsonld:<url>.
 # [[sources]]
 # id = "ashby:clera"
 # company = "Clera"    # display name; Ashby and Lever only give the slug

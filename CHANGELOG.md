@@ -13,6 +13,10 @@ the CLI commands and flags, the MCP tools, the JSON contract in `schema/v1/`
 
 ### Added
 
+- `jsonld:<url>` source for custom company careers pages publishing Schema.org
+  `JobPosting` JSON-LD (`loker ingest jsonld:nousresearch.com/careers`),
+  reading embedded postings or following same-origin job links (with a
+  `/sitemap.xml` fallback) and closing roles when they disappear from the page.
 - `breezy:<board>` source for Breezy HR company boards (`loker ingest
   breezy:<board>`), plus Breezy board URL recognition and discovery through
   Common Crawl and web search.
