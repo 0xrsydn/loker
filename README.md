@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/banner.svg" width="880" alt="loker: jobs you can actually apply to. Koper, the pink locker mascot, cheers.">
+  <img src="docs/assets/banner.svg" width="880" alt="loker: jobs you can actually apply to. Koper, a suitcase, opens his lid to three job postings.">
 </p>
 
 <p align="center">
@@ -7,12 +7,12 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/0xrsydn/loker/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/0xrsydn/loker/ci.yml?branch=main&style=flat-square&label=CI&labelColor=2a1b3d&logo=github&logoColor=white"></a>
-  <a href="#license"><img alt="License: MIT or Apache-2.0" src="https://img.shields.io/badge/license-MIT%20or%20Apache--2.0-cdb8ff?style=flat-square&labelColor=2a1b3d"></a>
-  <img alt="Rust 1.88+" src="https://img.shields.io/badge/Rust-1.88%2B-ffbd7a?style=flat-square&labelColor=2a1b3d&logo=rust&logoColor=white">
-  <img alt="SQLite, one file" src="https://img.shields.io/badge/SQLite-one%20file-a8dcff?style=flat-square&labelColor=2a1b3d&logo=sqlite&logoColor=white">
-  <img alt="MCP server" src="https://img.shields.io/badge/MCP-server-ffadd0?style=flat-square&labelColor=2a1b3d&logo=modelcontextprotocol&logoColor=white">
-  <img alt="Nix flake" src="https://img.shields.io/badge/Nix-flake-d3f2a0?style=flat-square&labelColor=2a1b3d&logo=nixos&logoColor=white">
+  <a href="https://github.com/0xrsydn/loker/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/0xrsydn/loker/ci.yml?branch=main&style=flat-square&label=CI&labelColor=0c2257&logo=github&logoColor=white"></a>
+  <a href="#license"><img alt="License: MIT or Apache-2.0" src="https://img.shields.io/badge/license-MIT%20or%20Apache--2.0-1d3fe6?style=flat-square&labelColor=0c2257"></a>
+  <img alt="Rust 1.88+" src="https://img.shields.io/badge/Rust-1.88%2B-1d3fe6?style=flat-square&labelColor=0c2257&logo=rust&logoColor=white">
+  <img alt="SQLite, one file" src="https://img.shields.io/badge/SQLite-one%20file-1d3fe6?style=flat-square&labelColor=0c2257&logo=sqlite&logoColor=white">
+  <img alt="MCP server" src="https://img.shields.io/badge/MCP-server-1d3fe6?style=flat-square&labelColor=0c2257&logo=modelcontextprotocol&logoColor=white">
+  <img alt="Nix flake" src="https://img.shields.io/badge/Nix-flake-1d3fe6?style=flat-square&labelColor=0c2257&logo=nixos&logoColor=white">
 </p>
 
 <p align="center">
@@ -40,7 +40,7 @@ j_0a0b748eed  Software Engineer I - Backend — Abnormal [backend]
 ```
 
 *Loker* is Indonesian slang for job openings (*lowongan kerja*). The mascot is
-Koper, a pink locker.
+Koper, a blue suitcase (*koper*) who opens when a job is open to you.
 
 ## Features
 
